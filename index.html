@@ -6,7 +6,6 @@
 <meta name="theme-color" content="#D1569A">
 <title>Plush Studios · HR Attendance</title>
 <style>
-/* ===== Brand tokens (PRD §15) — ค่าประมาณจากภาพ dashboard ยังไม่ใช่ค่าทางการ (OQ-3) ===== */
 :root {
   --color-primary: #D1569A;
   --color-secondary: #7D80E0;
@@ -74,7 +73,6 @@ video, canvas.prev { width:100%; border-radius:14px; background:#000; max-height
 .login { max-width:420px; margin:40px auto; }
 .sec { margin-top:14px; font-family:var(--font-heading); font-size:18px; }
 .stat { font-family:var(--font-heading); font-size:30px; font-weight:700; }
-.dev { background:#fff4d6; padding:4px 10px; border-radius:8px; font-size:12px; }
 </style>
 </head>
 <body>
@@ -83,13 +81,8 @@ video, canvas.prev { width:100%; border-radius:14px; background:#000; max-height
 <div id="toast"></div>
 <script>
 'use strict';
-/* =====================================================================
-   hr-attendance · Phase 1 (PRD-hr-attendance.md)
-   - Local-only prototype: data lives in this browser (IndexedDB). No backend, no external calls.
-   - Sections: Enums · DB module · Data/seed · Rules & derivations · Views · Actions
-   ===================================================================== */
+/* hr-attendance · Phase 1 — frontend talks to /api (Vercel serverless + Neon Postgres) */
 
-/* ---------- Enums (single place, PRD §11) ---------- */
 const ENUM = {
   role: ['staff_sales','staff_backoffice','branch_manager','hr','ceo'],
   org_type: ['internal','external'],
@@ -105,12 +98,11 @@ const STATE_CLASS = { none:'mute', upcoming:'mute', waiting:'warn', working:'inf
 const RULE_TH = { late:'มาสาย', absent:'ขาดงาน', incomplete:'ลืม Clock out' };
 const WEEKDAY_TH = ['จ.','อ.','พ.','พฤ.','ศ.','ส.','อา.'];
 
-/* ---------- Helpers ---------- */
 const $ = s => document.querySelector(s);
 const pad = n => String(n).padStart(2,'0');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
-let clockOffset = 0; // ms, simulated time offset (prototype/testing only)
+let clockOffset = 0; // ms, server time minus device time
 const now = () => new Date(Date.now() + clockOffset);
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const parseYmd = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); };
@@ -213,7 +205,7 @@ function monthSummary(month) {
   }
   return rows;
 }
-/* ---------- Permissions (BR-07/08/13/18) ---------- */
+/* ---------- Permissions (BR-07/08/13/18) — UI hints only; the server enforces them ---------- */
 const P = {
   roster: u => ['branch_manager','hr'].includes(u.role),
   status: u => ['branch_manager','hr','ceo'].includes(u.role),
@@ -357,7 +349,7 @@ function viewStatus() {
 function timeWithPhoto(d, k, u) {
   const rec = d.rec; if (!rec || !rec['clock_' + k + '_at']) return '—';
   const t = fmtTime(new Date(rec['clock_' + k + '_at'])), ref = rec['clock_' + k + '_photo_ref'];
-  const photo = ref && P.photo(u, d) ? ` <button class="btn ghost small" data-act="photo" data-ref="${ref}" data-aid="${rec.attendance_id}" data-k="${k}">รูป</button>` : (ref ? '' : (rec.demo ? ' <span class="muted">(ตัวอย่าง)</span>' : (rec.photo_deleted_at ? ' <span class="muted">(รูปหมดอายุ)</span>' : '')));
+  const photo = ref && P.photo(u, d) ? ` <button class="btn ghost small" data-act="photo" data-ref="${ref}" data-aid="${rec.attendance_id}" data-k="${k}">รูป</button>` : (ref ? '' : (rec.photo_deleted_at ? ' <span class="muted">(รูปหมดอายุ)</span>' : ''));
   return t + photo;
 }
 
@@ -384,7 +376,7 @@ function viewSummaryDetail(r, m) {
 
 /* ----- Settings (HR) ----- */
 function viewSettings() {
-  const t = ui.settingsTab, tabs = [['employees','พนักงาน'],['branches','สาขา'],['shifts','กะ'],['patterns','กะประจำหลังบ้าน'],['rules','กฎ penalty'],['system','ระบบ/ข้อมูล']];
+  const t = ui.settingsTab, tabs = [['employees','พนักงาน'],['branches','สาขา'],['shifts','กะ'],['patterns','กะประจำหลังบ้าน'],['rules','กฎ penalty'],['system','ระบบ/บัญชี']];
   const body = { employees:setEmployees, branches:setBranches, shifts:setShifts, patterns:setPatterns, rules:setRules, system:setSystem }[t]();
   return `<div class="card"><h2>ตั้งค่า</h2><div class="tabs">${tabs.map(([k, l]) => `<button class="${k === t ? 'on' : ''}" data-act="setTab" data-t="${k}">${l}</button>`).join('')}</div>${body}</div>`;
 }
@@ -403,7 +395,7 @@ function setPatterns() {
   <div class="scroll"><table><tr><th>พนักงาน</th>${WEEKDAY_TH.map(w => `<th>${w}</th>`).join('')}</tr>
   ${emps.map(e => `<tr><td>${esc(e.nickname)}</td>${[1,2,3,4,5,6,7].map(w => { const p = S.weekly_pattern.find(x => x.pattern_id === `${e.employee_id}_${w}`); const sel = !p ? '' : (p.shift_id ? p.shift_id : 'off'); return `<td><select data-change="patternCell" data-emp="${e.employee_id}" data-w="${w}">${opt(sel)}</select></td>`; }).join('')}</tr>`).join('')}</table></div>`;
 }
-const setRules = () => `<p class="muted">กฎ penalty เป็นข้อมูลที่ตั้งได้ ไม่ฝังในโค้ด · ค่าจริงรอ memo (OQ-2) — ยังไม่มีค่าเริ่มต้น</p>
+const setRules = () => `<p class="muted">กฎ penalty เป็นข้อมูลที่ตั้งได้ ไม่ฝงในโค้ด · ค่าจริงรอ memo (OQ-2) — ยังไม่มีค่าเริ่มต้น</p>
   <div class="row end" style="margin:0 0 8px"><button class="btn" data-act="addRule">+ เพิ่มกฎ</button></div>
   <table><tr><th>ประเภท</th><th>เงื่อนไข</th><th>หัก</th><th>เริ่มใช้</th><th>อ้างอิง memo</th><th></th></tr>
   ${S.penalty_rule.map(r => `<tr><td>${RULE_TH[r.rule_type]}</td><td>${r.rule_type === 'late' ? `เกิน ${r.params.grace_minutes || 0} นาที` : '—'}</td><td>${money(r.params.amount)} ${r.params.unit === 'per_minute' ? 'บาท/นาที' : 'บาท/ครั้ง'}</td><td>${r.effective_from}</td><td>${esc(r.source_memo_ref || '')}</td><td><button class="btn ghost small danger" data-act="delRule" data-id="${r.rule_id}">ลบ</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">ยังไม่มีกฎ</td></tr>'}</table>`;
@@ -530,14 +522,14 @@ async function showPhoto(ref, aid, k) {
     <p class="muted">เวลาที่บันทึก: ${fmtDateTime(new Date(rec['clock_' + k + '_at']))}</p><div class="row end"><button class="btn" data-act="closeModal">ปิด</button></div></div></div>`;
 }
 
-/* ---------- Export / import (JSON, CSV) ---------- */
+/* ---------- CSV export ---------- */
 function download(name, mime, content) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], { type:mime })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
 const blobToDataUrl = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
 function exportCsv() {
   const m = ui.summaryMonth, rows = monthSummary(m), q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const head = ['employee_id','full_name','branch','month','scheduled_days','worked_days','late_count','late_minutes','absent_days','leave_days','incomplete_count','penalty_total','penalty_note'];
   const lines = [head.join(',')].concat(rows.map(r => [r.emp.employee_id, r.emp.full_name, branchName(r.emp.home_branch_id), m, r.scheduled, r.worked, r.lateCount, r.lateMin, r.absent, r.leave, r.incomplete, r.penalty.missing.size ? '' : r.penalty.amount, r.penalty.missing.size ? 'ยังไม่ตั้งกฎ: ' + [...r.penalty.missing].map(x => RULE_TH[x]).join('/') : ''].map(q).join(',')));
-  download(`attendance-${m}.csv`, 'text/csv;charset=utf-8', '﻿' + lines.join('\r\n'));
+  download(`attendance-${m}.csv`, 'text/csv;charset=utf-8', '\ufeff' + lines.join('\r\n'));
 }
 
 /* ---------- Actions ---------- */
