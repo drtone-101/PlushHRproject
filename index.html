@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#D1569A">
+<title>Plush Studios · HR Attendance</title>
+<style>
+/* ===== Brand tokens (PRD §15) — ค่าประมาณจากภาพ dashboard ยังไม่ใช่ค่าทางการ (OQ-3) ===== */
+:root {
+  --color-primary: #D1569A;
+  --color-secondary: #7D80E0;
+  --color-accent-purple: #C868F0;
+  --color-accent-pink-soft: #F5C3E0;
+  --color-accent-yellow: #F2C068;
+  --color-accent-orange: #EF8350;
+  --color-success: #7DC4A0;
+  --color-danger: #E0527A;
+  --color-background: #EEE0E0;
+  --color-surface: #FFFFFF;
+  --color-text: #14143A;
+  --radius-card: 16px;
+  --font-heading: "Oswald", "Noto Sans Thai", "Sarabun", system-ui, sans-serif;
+  --font-body: "Noto Sans Thai", "Sarabun", system-ui, -apple-system, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--color-background); color:var(--color-text); font-family:var(--font-body); font-size:15px; line-height:1.45; }
+h1,h2,h3 { font-family:var(--font-heading); margin:0 0 .5rem; letter-spacing:.2px; }
+button, select, input { font:inherit; color:inherit; }
+.topbar { background:var(--color-primary); color:#fff; padding:12px 16px; display:flex; align-items:center; gap:12px; position:sticky; top:0; z-index:20; }
+.brand { font-family:var(--font-heading); font-size:26px; font-weight:700; line-height:1; }
+.brand small { display:block; font-family:var(--font-body); font-size:11px; font-weight:400; opacity:.85; }
+.topbar .who { margin-left:auto; text-align:right; font-size:13px; }
+.nav { display:flex; gap:6px; overflow-x:auto; padding:10px 12px; background:var(--color-background); position:sticky; top:56px; z-index:19; }
+.nav button { border:0; background:#fff; padding:9px 14px; border-radius:999px; white-space:nowrap; cursor:pointer; font-weight:600; }
+.nav button.on { background:var(--color-text); color:#fff; }
+main { max-width:1000px; margin:0 auto; padding:8px 12px 80px; }
+.card { background:var(--color-surface); border-radius:var(--radius-card); padding:16px; margin-bottom:12px; box-shadow:0 1px 0 rgba(0,0,0,.03); }
+.muted { color:#6b6b86; font-size:13px; }
+.row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.row.end { justify-content:flex-end; margin-top:12px; }
+.spread { justify-content:space-between; }
+.grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:12px; }
+.btn { border:0; background:var(--color-primary); color:#fff; padding:10px 16px; border-radius:12px; cursor:pointer; font-weight:700; }
+.btn.big { padding:18px 22px; font-size:20px; width:100%; border-radius:16px; }
+.btn.ghost { background:#fff; color:var(--color-text); border:1.5px solid #d9cccc; }
+.btn.small { padding:6px 10px; font-size:13px; border-radius:10px; }
+.btn.danger { background:var(--color-danger); }
+.btn.ok { background:var(--color-secondary); }
+.btn[disabled] { opacity:.45; cursor:not-allowed; }
+.badge { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; font-weight:700; background:#eee; }
+.badge.ok { background:#d9f0e3; color:#1d6b45; } .badge.bad { background:#fbdce6; color:#a3203f; }
+.badge.warn { background:#fdeccb; color:#8a5a00; } .badge.info { background:#e2e3fa; color:#3f43a8; } .badge.mute { background:#eee; color:#666; }
+.banner { background:#fff4d6; border:1.5px solid var(--color-accent-yellow); border-radius:14px; padding:12px 14px; margin-bottom:12px; font-weight:600; }
+.banner.bad { background:#fde4ec; border-color:var(--color-danger); }
+.clock { font-family:var(--font-heading); font-size:54px; font-weight:700; line-height:1; }
+table { width:100%; border-collapse:collapse; font-size:14px; }
+th, td { padding:8px 6px; border-bottom:1px solid #f0e6e6; text-align:left; vertical-align:middle; }
+th { font-size:12px; color:#6b6b86; font-weight:600; }
+.scroll { overflow-x:auto; }
+td select { padding:5px 4px; border-radius:8px; border:1.5px solid #ddd; max-width:118px; background:#fff; }
+td select.draft { border-color:var(--color-accent-yellow); background:#fff9e8; }
+td.today, th.today { background:#fdf0f7; }
+label.f { display:block; margin:10px 0 2px; font-size:13px; font-weight:600; }
+.f-in { width:100%; padding:9px 10px; border-radius:10px; border:1.5px solid #ddd; background:#fff; }
+.overlay { position:fixed; inset:0; background:rgba(20,20,58,.55); z-index:50; display:flex; align-items:flex-end; justify-content:center; }
+.sheet { background:#fff; width:100%; max-width:560px; max-height:92vh; overflow:auto; border-radius:20px 20px 0 0; padding:18px; }
+@media (min-width:700px){ .overlay{align-items:center} .sheet{border-radius:20px} }
+video, canvas.prev { width:100%; border-radius:14px; background:#000; max-height:60vh; }
+.toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:var(--color-text); color:#fff; padding:10px 16px; border-radius:12px; z-index:80; max-width:90vw; }
+.tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+.tabs button { border:0; padding:7px 12px; border-radius:10px; background:#f3e8e8; cursor:pointer; font-weight:600; }
+.tabs button.on { background:var(--color-secondary); color:#fff; }
+.login { max-width:420px; margin:40px auto; }
+.sec { margin-top:14px; font-family:var(--font-heading); font-size:18px; }
+.stat { font-family:var(--font-heading); font-size:30px; font-weight:700; }
+.dev { background:#fff4d6; padding:4px 10px; border-radius:8px; font-size:12px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="modal"></div>
+<div id="toast"></div>
+<script>
+'use strict';
+/* =====================================================================
+   hr-attendance · Phase 1 (PRD-hr-attendance.md)
+   - Local-only prototype: data lives in this browser (IndexedDB). No backend, no external calls.
+   - Sections: Enums · DB module · Data/seed · Rules & derivations · Views · Actions
+   ===================================================================== */
+
+/* ---------- Enums (single place, PRD §11) ---------- */
+const ENUM = {
+  role: ['staff_sales','staff_backoffice','branch_manager','hr','ceo'],
+  org_type: ['internal','external'],
+  employee_status: ['active','inactive'],
+  roster_status: ['draft','published'],
+  schedule_mode: ['fixed','flexible'],
+  roster_entry_type: ['regular','special_work'],
+  penalty_rule_type: ['late','absent','incomplete']
+};
+const ROLE_TH = { staff_sales:'พนักงานขาย', staff_backoffice:'พนักงานหลังบ้าน', branch_manager:'ผู้จัดการสาขา', hr:'HR', ceo:'CEO' };
+const STATE_TH = { none:'ไม่มีกะ', upcoming:'ยังไม่ถึงกะ', waiting:'ยังไม่ Clock in', working:'กำลังทำงาน', on_time:'ตรงเวลา', late:'สาย', incomplete:'ลืม Clock out', absent:'ขาด', leave:'ลา' };
+const STATE_CLASS = { none:'mute', upcoming:'mute', waiting:'warn', working:'info', on_time:'ok', late:'warn', incomplete:'bad', absent:'bad', leave:'info' };
+const RULE_TH = { late:'มาสาย', absent:'ขาดงาน', incomplete:'ลืม Clock out' };
+const WEEKDAY_TH = ['จ.','อ.','พ.','พฤ.','ศ.','ส.','อา.'];
+
+/* ---------- Helpers ---------- */
+const $ = s => document.querySelector(s);
+const pad = n => String(n).padStart(2,'0');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+let clockOffset = 0; // ms, simulated time offset (prototype/testing only)
+const now = () => new Date(Date.now() + clockOffset);
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parseYmd = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); };
+const addDays = (s,n) => { const d = parseYmd(s); d.setDate(d.getDate()+n); return ymd(d); };
+const mondayOf = s => { const d = parseYmd(s); d.setDate(d.getDate() - ((d.getDay()+6)%7)); return ymd(d); };
+const weekdayNo = s => ((parseYmd(s).getDay()+6)%7) + 1; // Mon=1..Sun=7
+const atTime = (dateStr, hhmm) => { const [h,m] = hhmm.split(':').map(Number); const d = parseYmd(dateStr); d.setHours(h,m,0,0); return d; };
+const fmtTime = d => pad(d.getHours()) + ':' + pad(d.getMinutes());
+const fmtDate = (s, o) => parseYmd(s).toLocaleDateString('th-TH', o || { weekday:'short', day:'numeric', month:'short' });
+const fmtDateTime = d => d.toLocaleString('th-TH', { dateStyle:'medium', timeStyle:'medium' });
+const money = n => Number(n).toLocaleString('th-TH', { maximumFractionDigits:2 });
+const monthDays = m => { const [y,mo] = m.split('-').map(Number); const n = new Date(y, mo, 0).getDate(); return Array.from({length:n}, (_,i) => `${m}-${pad(i+1)}`); };
+const toast = msg => { const t = $('#toast'); t.innerHTML = `<div class="toast">${esc(msg)}</div>`; clearTimeout(toast.t); toast.t = setTimeout(() => t.innerHTML = '', 3500); };
+async function hashPin(pin) {
+  if (window.crypto && crypto.subtle) {
+    const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('hra:' + pin));
+    return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2,'0')).join('');
+  }
+  let h = 2166136261; for (const c of 'hra:' + pin) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return 'f' + (h >>> 0).toString(16);
+}
+
+/* ---------- DB module (IndexedDB) — swap for an API later ---------- */
+const STORES = ['branch','employee','shift_template','weekly_pattern','roster_entry','attendance_record','penalty_rule','settings','photo'];
+const KEYS = { branch:'branch_id', employee:'employee_id', shift_template:'shift_id', weekly_pattern:'pattern_id', roster_entry:'roster_id', attendance_record:'attendance_id', penalty_rule:'rule_id', settings:'key', photo:'photo_id' };
+const rq = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const DB = {
+  db: null,
+  open() { return new Promise((res, rej) => {
+    const r = indexedDB.open('hr-attendance', 1);
+    r.onupgradeneeded = () => { for (const s of STORES) r.result.createObjectStore(s, { keyPath: KEYS[s] }); };
+    r.onsuccess = () => { this.db = r.result; res(); };
+    r.onerror = () => rej(r.error);
+  }); },
+  os(s, mode) { return this.db.transaction(s, mode).objectStore(s); },
+  all(s) { return rq(this.os(s, 'readonly').getAll()); },
+  get(s, k) { return rq(this.os(s, 'readonly').get(k)); },
+  put(s, v) { return rq(this.os(s, 'readwrite').put(v)); },
+  del(s, k) { return rq(this.os(s, 'readwrite').delete(k)); },
+  clear(s) { return rq(this.os(s, 'readwrite').clear()); }
+};
+
+/* ---------- Data layer (cache + write-through) ---------- */
+const S = {}; STORES.forEach(s => S[s] = []);
+const Data = {
+  async load() { for (const s of STORES) if (s !== 'photo') S[s] = await DB.all(s); },
+  async save(store, obj) { await DB.put(store, obj); const k = KEYS[store]; const i = S[store].findIndex(x => x[k] === obj[k]); if (i >= 0) S[store][i] = obj; else S[store].push(obj); return obj; },
+  async remove(store, key) { await DB.del(store, key); const k = KEYS[store]; S[store] = S[store].filter(x => x[k] !== key); },
+  async wipe() { for (const s of STORES) { await DB.clear(s); S[s] = []; } }
+};
+const setting = (key, def) => { const r = S.settings.find(x => x.key === key); return r ? r.value : def; };
+const getEmp = id => S.employee.find(e => e.employee_id === id);
+const getShift = id => S.shift_template.find(s => s.shift_id === id);
+const getBranch = id => S.branch.find(b => b.branch_id === id);
+const branchName = id => id ? (getBranch(id)?.name_en || id) : 'หลังบ้าน';
+const empName = e => e ? (e.nickname ? `${e.full_name} (${e.nickname})` : e.full_name) : '—';
+const shiftLabel = s => s ? `${s.name} ${s.start_time}–${s.end_time}` : '—';
+
+/* ---------- Seed (DEMO data; real values pending OQ-6/7/8) ---------- */
+async function seedDemo() {
+  await Data.wipe();
+  const pin = await hashPin('1234');
+  const B = [['b_ctw','เซ็นทรัลเวิลด์','Central World'],['b_siam','สยามเซ็นเตอร์','Siam Center'],['b_fi','แฟชั่นไอส์แลนด์','Fashion Island']];
+  for (const [id, th, en] of B) await Data.save('branch', { branch_id:id, name_th:th, name_en:en, is_active:true });
+  const SH = [['s_am','เช้า','10:00','19:00'],['s_pm','บ่าย','13:00','22:00'],['s_office','ออฟฟิศ','09:00','18:00']];
+  for (const [id, n, a, b] of SH) await Data.save('shift_template', { shift_id:id, name:n, start_time:a, end_time:b, crosses_midnight:false });
+  const emps = [];
+  const E = (id, name, nick, role, org, br, mode) => emps.push({ employee_id:id, full_name:name, nickname:nick, phone:'080000' + String(emps.length+1).padStart(4,'0'), role, org_type:org, home_branch_id:br, start_date:'2025-01-01', employee_status:'active', schedule_mode:mode || 'fixed', pin_hash:pin });
+  const sales = [['มินท์','b_ctw'],['ฟ้า','b_ctw'],['ปอ','b_siam'],['เมย์','b_siam'],['นุ่น','b_fi'],['บิ๊ก','b_fi']];
+  sales.forEach(([n, b], i) => E('e_s' + (i+1), n + ' (ตัวอย่าง)', n, 'staff_sales', 'internal', b));
+  [['b_ctw','ต้น'],['b_siam','แพร'],['b_fi','โอม']].forEach(([b, n], i) => E('e_m' + (i+1), n + ' (ผู้จัดการ ตัวอย่าง)', n, 'branch_manager', 'internal', b));
+  ['แบงค์','จูน','เจน','กอล์ฟ','ไอซ์'].forEach((n, i) => E('e_b' + (i+1), n + ' (หลังบ้าน ตัวอย่าง)', n, 'staff_backoffice', 'internal', null));
+  E('e_hr1', 'HR ภายใน (ตัวอย่าง)', 'HR', 'hr', 'internal', null);
+  E('e_hr2', 'HR ภายนอก (ตัวอย่าง)', 'HR-EXT', 'hr', 'external', null);
+  E('e_ceo', 'CEO (ตัวอย่าง)', 'CEO', 'ceo', 'internal', null);
+  for (const e of emps) await Data.save('employee', e);
+  // weekly pattern for back office: Mon–Fri office, Sat–Sun off
+  for (const e of emps.filter(x => x.role === 'staff_backoffice')) for (let w = 1; w <= 7; w++)
+    await Data.save('weekly_pattern', { pattern_id:`${e.employee_id}_${w}`, employee_id:e.employee_id, weekday:w, shift_id: w <= 5 ? 's_office' : null, valid_from:'2000-01-01', valid_to:null });
+  // roster: today-21 .. today+14 (published)
+  const today = ymd(now()), stamp = new Date().toISOString();
+  const rnd = (a, b) => { let h = 0; for (const c of a + '|' + b) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 10; };
+  for (let off = -21; off <= 14; off++) {
+    const date = addDays(today, off), wd = weekdayNo(date);
+    for (const e of emps) {
+      let shift = null, dayOff = false;
+      if (e.role === 'staff_sales') { const i = Number(e.employee_id.slice(3)); if (wd === ((i * 2) % 7) + 1) dayOff = true; else shift = ((wd + i) % 2) ? 's_am' : 's_pm'; }
+      else if (e.role === 'branch_manager') { if (wd === 7) dayOff = true; else shift = 's_am'; }
+      else if (e.role === 'staff_backoffice') { const p = S.weekly_pattern.find(x => x.employee_id === e.employee_id && x.weekday === wd); if (p && p.shift_id) shift = p.shift_id; else dayOff = true; }
+      else continue;
+      const ro = { roster_id:`${e.employee_id}_${date}`, employee_id:e.employee_id, branch_id:e.home_branch_id, work_date:date, shift_id:shift, is_day_off:dayOff, entry_type:'regular', event_name:null, roster_status:'published', published_at:stamp, published_by:'e_hr1', updated_at:stamp };
+      await Data.save('roster_entry', ro);
+      // demo attendance for past days (photos not available for demo data)
+      if (off < 0 && shift) {
+        const r = rnd(e.employee_id, date); if (r === 0) continue;
+        const sh = getShift(shift), st = atTime(date, sh.start_time), en = atTime(date, sh.end_time);
+        const lateMin = r <= 2 ? 6 + r * 7 : 0;
+        const cin = new Date(st.getTime() + (lateMin ? lateMin : -5) * 60000), cout = new Date(en.getTime() + 4 * 60000);
+        await Data.save('attendance_record', { attendance_id:uid('att'), employee_id:e.employee_id, roster_id:ro.roster_id, work_date:date, clock_in_at:cin.toISOString(), clock_in_photo_ref:null, clock_out_at:cout.toISOString(), clock_out_photo_ref:null, attendance_status: lateMin ? 'late' : 'on_time', late_minutes:lateMin, photo_deleted_at:null, demo:true });
+      }
+    }
+  }
+  await Data.save('settings', { key:'incomplete_cutoff_minutes', value:240 });
+  await Data.save('settings', { key:'clock_offset_ms', value:0 });
+  clockOffset = 0;
+}
+
+/* ---------- Rules & derivations (PRD §10) ---------- */
+const cutoffMin = () => Number(setting('incomplete_cutoff_minutes', 240));
+function ruleFor(type, date) {
+  return S.penalty_rule.filter(r => r.rule_type === type && r.effective_from <= date).sort((a, b) => b.effective_from.localeCompare(a.effective_from))[0] || null;
+}
+const graceFor = date => Number(ruleFor('late', date)?.params?.grace_minutes || 0); // BR-04 (no rule → grace 0 [ASSUMPTION])
+const shiftWindow = (date, shift) => { const st = atTime(date, shift.start_time); const en = atTime(date, shift.end_time); if (shift.crosses_midnight || en <= st) en.setDate(en.getDate()+1); return [st, en]; };
+
+/* Day info: state of one employee on one date (BR-04/05/06/10) */
+function dayInfo(empId, date) {
+  const ro = S.roster_entry.find(r => r.employee_id === empId && r.work_date === date && r.roster_status === 'published');
+  const rec = S.attendance_record.find(a => a.employee_id === empId && a.work_date === date);
+  const shift = ro && !ro.is_day_off ? getShift(ro.shift_id) : null;
+  const o = { empId, date, ro, rec, shift, state:'none', late:false, lateMin:0, incomplete:false };
+  if (rec && rec.manual_leave) { o.state = 'leave'; return o; }
+  if (!shift) return o;
+  const [st, en] = shiftWindow(date, shift); o.st = st; o.en = en;
+  if (rec && rec.clock_in_at) {
+    const cin = new Date(rec.clock_in_at);
+    if (cin > new Date(st.getTime() + graceFor(date) * 60000)) { o.late = true; o.lateMin = Math.max(1, Math.floor((cin - st) / 60000)); }
+    if (rec.clock_out_at) o.state = o.late ? 'late' : 'on_time';
+    else if (now() > new Date(en.getTime() + cutoffMin() * 60000)) { o.incomplete = true; o.state = 'incomplete'; }
+    else o.state = 'working';
+  } else {
+    const n = now();
+    o.state = n > en ? 'absent' : (n >= st ? 'waiting' : 'upcoming');
+  }
+  return o;
+}
+/* Open record (clocked in, not out) today or yesterday — supports cross-midnight shifts */
+function openRecord(empId) {
+  const t = ymd(now()), y = addDays(t, -1);
+  return S.attendance_record.find(a => a.employee_id === empId && a.clock_in_at && !a.clock_out_at && (a.work_date === t || a.work_date === y)) || null;
+}
+/* Penalty for list of dayInfos (BR-15: never guess a missing rule) */
+function penaltyFor(days) {
+  let amount = 0; const missing = new Set();
+  for (const d of days) {
+    if (d.late) { const r = ruleFor('late', d.date); if (!r) missing.add('late'); else amount += r.params.unit === 'per_minute' ? r.params.amount * d.lateMin : r.params.amount; }
+    if (d.state === 'absent') { const r = ruleFor('absent', d.date); if (!r) missing.add('absent'); else amount += r.params.amount; }
+    if (d.incomplete) { const r = ruleFor('incomplete', d.date); if (!r) missing.add('incomplete'); else amount += r.params.amount; }
+  }
+  return { amount, missing };
+}
+const penaltyText = p => p.missing.size ? `${p.amount ? money(p.amount) + ' + ' : ''}ยังไม่ตั้งกฎ (${[...p.missing].map(x => RULE_TH[x]).join(', ')})` : money(p.amount);
+function monthSummary(month) {
+  const dates = monthDays(month); const rows = [];
+  for (const e of S.employee) {
+    const days = dates.map(d => dayInfo(e.employee_id, d)).filter(d => d.shift || d.state === 'leave');
+    if (!days.length) continue;
+    const p = penaltyFor(days);
+    rows.push({ emp:e, days,
+      scheduled: days.filter(d => d.shift).length,
+      worked: days.filter(d => ['on_time','late','incomplete','working'].includes(d.state)).length,
+      lateCount: days.filter(d => d.late).length, lateMin: days.reduce((a, d) => a + (d.late ? d.lateMin : 0), 0),
+      absent: days.filter(d => d.state === 'absent').length, leave: days.filter(d => d.state === 'leave').length,
+      incomplete: days.filter(d => d.incomplete).length, penalty: p });
+  }
+  return rows;
+}
+/* Persist derived fields on the record (Data Model contract) */
+async function persistDerived(rec) {
+  const d = dayInfo(rec.employee_id, rec.work_date);
+  rec.attendance_status = d.rec === rec ? (d.state === 'working' ? (d.late ? 'late' : 'on_time') : (d.state === 'none' ? 'on_time' : d.state)) : rec.attendance_status;
+  rec.late_minutes = d.late ? d.lateMin : 0;
+  await Data.save('attendance_record', rec);
+}
+/* BR-16: delete photos older than 3 months */
+async function purgeOldPhotos() {
+  const cut = now(); cut.setMonth(cut.getMonth() - 3);
+  for (const rec of S.attendance_record) {
+    let ch = false;
+    for (const k of ['clock_in', 'clock_out']) {
+      const ref = rec[k + '_photo_ref'];
+      if (ref && rec[k + '_at'] && new Date(rec[k + '_at']) < cut) { await DB.del('photo', ref); rec[k + '_photo_ref'] = null; rec.photo_deleted_at = new Date().toISOString(); ch = true; }
+    }
+    if (ch) await Data.save('attendance_record', rec);
+  }
+}
+
+/* ---------- Permissions (BR-07/08/13/18) ---------- */
+const P = {
+  roster: u => ['branch_manager','hr'].includes(u.role),
+  status: u => ['branch_manager','hr','ceo'].includes(u.role),
+  summary: u => ['hr','ceo'].includes(u.role),
+  settings: u => u.role === 'hr',
+  editGroup: (u, g) => u.role === 'hr' || (u.role === 'branch_manager' && g === u.home_branch_id),
+  photo: (u, d) => !!d.rec && (u.role === 'hr' || u.role === 'ceo' || u.employee_id === d.empId || (u.role === 'branch_manager' && d.ro && d.ro.branch_id === u.home_branch_id))
+};
+
+/* ---------- UI state ---------- */
+const FAKECAM = ['localhost','127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('fakecam'); // dev-only, localhost only
+const ui = { user:null, tab:'home', rosterWeek:null, rosterGroup:null, summaryMonth:null, summaryEmp:null, teamDate:null, statusDate:null, settingsTab:'employees' };
+const tabsFor = u => {
+  const t = [['home','หน้าแรก'], ['myshifts','กะของฉัน'], ['team','ทีมวันนี้']];
+  if (P.roster(u)) t.push(['roster','จัด Roster']);
+  if (P.status(u)) t.push(['status','สถานะวันนี้']);
+  if (P.summary(u)) t.push(['summary','สรุปรายเดือน']);
+  if (P.settings(u)) t.push(['settings','ตั้งค่า']);
+  return t;
+};
+
+/* ---------- Views ---------- */
+function render() {
+  const app = $('#app');
+  if (!ui.user) { app.innerHTML = viewLogin(); return; }
+  const u = ui.user, tabs = tabsFor(u);
+  if (!tabs.find(t => t[0] === ui.tab)) ui.tab = 'home';
+  const body = { home:viewHome, myshifts:viewMyShifts, team:viewTeam, roster:viewRoster, status:viewStatus, summary:viewSummary, settings:viewSettings }[ui.tab]();
+  app.innerHTML = `
+    <div class="topbar"><div class="brand">Plush Studios<small>HR Attendance · ต้นแบบ Phase 1 (ข้อมูลอยู่ในเบราว์เซอร์นี้)</small></div>
+      <div class="who">${esc(empName(u))}<br><span style="opacity:.85">${ROLE_TH[u.role]}${u.org_type === 'external' ? ' · ภายนอก' : ''}</span> · <a href="#" data-act="logout" style="color:#fff">ออก</a></div></div>
+    <div class="nav">${tabs.map(([k, l]) => `<button class="${k === ui.tab ? 'on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
+    <main>${body}</main>`;
+}
+function viewLogin() {
+  const groups = ENUM.role.map(r => `<optgroup label="${ROLE_TH[r]}">${S.employee.filter(e => e.role === r && e.employee_status === 'active').map(e => `<option value="${e.employee_id}">${esc(empName(e))}</option>`).join('')}</optgroup>`).join('');
+  return `<div class="topbar"><div class="brand">Plush Studios<small>HR Attendance</small></div></div>
+  <main><div class="card login"><h2>เข้าสู่ระบบ</h2>
+    <form id="loginForm"><label class="f">ผู้ใช้</label><select class="f-in" name="emp">${groups}</select>
+    <label class="f">PIN</label><input class="f-in" name="pin" type="password" inputmode="numeric" autocomplete="off" required>
+    <div class="row end"><button class="btn" type="submit">เข้าสู่ระบบ</button></div></form>
+    <p class="muted">โหมดทดลอง: ข้อมูลตัวอย่างทั้งหมด PIN ตัวอย่างคือ 1234 (ระบบล็อกอินจริงรออนุมัติ backend — OQ-1/OQ-4)</p></div></main>`;
+}
+function stateBadge(d) { return `<span class="badge ${STATE_CLASS[d.state]}">${STATE_TH[d.state]}${d.late && ['working','late','incomplete'].includes(d.state) ? ` · สาย ${d.lateMin} นาที` : ''}</span>`; }
+
+function viewHome() {
+  const u = ui.user, n = now(), today = ymd(n);
+  const open = openRecord(u.employee_id);
+  const d = open ? dayInfo(u.employee_id, open.work_date) : dayInfo(u.employee_id, today);
+  let action = '', banner = '';
+  if (open) action = `<button class="btn big ok" data-act="clock" data-kind="out">Clock out</button>`;
+  else if (d.state === 'none') action = `<button class="btn big" disabled>Clock in</button><p class="muted">วันนี้ไม่มีกะที่ประกาศ จึง Clock in ไม่ได้ (BR-01)</p>`;
+  else if (d.rec && d.rec.clock_in_at) action = `<p><b>เสร็จสิ้นสำหรับวันนี้</b> · เข้า ${fmtTime(new Date(d.rec.clock_in_at))} ออก ${d.rec.clock_out_at ? fmtTime(new Date(d.rec.clock_out_at)) : '—'}</p>`;
+  else if (d.state === 'leave') action = `<p><b>วันนี้ลา</b></p>`;
+  else action = `<button class="btn big" data-act="clock" data-kind="in">Clock in</button>`;
+  if (d.state === 'waiting') banner = `<div class="banner bad">⏰ กะเริ่มแล้ว (${fmtTime(d.st)}) แต่ยังไม่ได้ Clock in — กดปุ่มด้านล่างได้เลย</div>`;
+  const shiftLine = d.shift ? `${esc(shiftLabel(d.shift))} · ${esc(branchName(d.ro.branch_id))}${d.ro.event_name ? ' · ' + esc(d.ro.event_name) : ''}` : (d.ro && d.ro.is_day_off ? 'วันหยุด' : 'ยังไม่มีกะที่ประกาศ');
+  const nextDays = [1,2,3].map(i => addDays(today, i));
+  return `${banner}
+  <div class="card"><div class="muted">${fmtDate(today, { weekday:'long', day:'numeric', month:'long', year:'numeric' })}</div>
+    <div class="clock" id="nowclock">${fmtTime(n)}</div>
+    <div class="row spread" style="margin:6px 0 12px"><div><b>กะวันนี้:</b> ${shiftLine}</div>${d.shift ? stateBadge(d) : ''}</div>
+    ${action}</div>
+  <div class="card"><h3>3 วันถัดไป</h3>${nextDays.map(x => `<div class="row spread" style="padding:4px 0"><span>${fmtDate(x)}</span><span>${shiftCell(x, u.employee_id)}</span></div>`).join('')}
+    <div class="row end"><button class="btn ghost small" data-act="tab" data-tab="myshifts">ดูทั้งหมด</button></div></div>
+  ${P.status(u) ? notCheckedInCard(u) : ''}`;
+}
+function shiftCell(date, empId) {
+  const ro = S.roster_entry.find(r => r.employee_id === empId && r.work_date === date && r.roster_status === 'published');
+  if (!ro) return '<span class="muted">ยังไม่มีกะประกาศ</span>';
+  if (ro.is_day_off) return '<span class="badge info">หยุด</span>';
+  const edited = ro.updated_at && ro.published_at && new Date(ro.updated_at) - new Date(ro.published_at) > 1500;
+  return `${esc(shiftLabel(getShift(ro.shift_id)))} · ${esc(branchName(ro.branch_id))}${ro.event_name ? ' · ' + esc(ro.event_name) : ''}${edited ? ' <span class="badge warn">แก้ไขล่าสุด</span>' : ''}`;
+}
+function visibleEmps(u) { // employees whose status the user may see
+  if (u.role === 'branch_manager') return S.employee.filter(e => e.home_branch_id === u.home_branch_id && e.employee_status === 'active');
+  return S.employee.filter(e => e.employee_status === 'active');
+}
+function notCheckedInCard(u) { // BR-20
+  const today = ymd(now());
+  const list = visibleEmps(u).map(e => dayInfo(e.employee_id, today)).filter(d => d.state === 'waiting');
+  return `<div class="card"><h3>ใครยังไม่เช็คอิน ตอนนี้ ${u.role === 'branch_manager' ? '(สาขาของฉัน)' : '(ทุกสาขา)'}</h3>
+    ${list.length ? list.map(d => `<div class="row spread" style="padding:4px 0"><span>${esc(empName(getEmp(d.empId)))} · ${esc(branchName(d.ro.branch_id))}</span><span class="badge warn">กะเริ่ม ${fmtTime(d.st)}</span></div>`).join('') : '<p class="muted">ไม่มี — ทุกคนที่กะเริ่มแล้วเช็คอินครบ</p>'}</div>`;
+}
+function viewMyShifts() {
+  const u = ui.user, today = ymd(now());
+  return `<div class="card"><h2>กะของฉัน (14 วันข้างหน้า)</h2>
+    <table><tr><th>วัน</th><th>กะ</th></tr>${Array.from({length:14}, (_, i) => addDays(today, i)).map(x => `<tr><td>${fmtDate(x)}${x === today ? ' <span class="badge info">วันนี้</span>' : ''}</td><td>${shiftCell(x, u.employee_id)}</td></tr>`).join('')}</table></div>`;
+}
+function viewTeam() { // US-02: names, branch, shift only — no photos/phones
+  const date = ui.teamDate || ymd(now()); ui.teamDate = date;
+  const ros = S.roster_entry.filter(r => r.work_date === date && r.roster_status === 'published');
+  const groups = {}; ros.filter(r => !r.is_day_off).forEach(r => (groups[r.branch_id || 'back'] = groups[r.branch_id || 'back'] || []).push(r));
+  const offs = ros.filter(r => r.is_day_off);
+  const order = [...S.branch.map(b => b.branch_id), 'back'];
+  return `<div class="card"><div class="row spread"><h2>ทีม ${date === ymd(now()) ? 'วันนี้' : ''} · ${fmtDate(date, { weekday:'long', day:'numeric', month:'long' })}</h2>
+    <div class="row"><button class="btn ghost small" data-act="teamDate" data-n="-1">◀</button><button class="btn ghost small" data-act="teamDate" data-n="0">วันนี้</button><button class="btn ghost small" data-act="teamDate" data-n="1">▶</button></div></div>
+    ${order.filter(k => groups[k]).map(k => `<div class="sec">${esc(k === 'back' ? 'หลังบ้าน' : branchName(k))}</div>
+      <table>${groups[k].sort((a, b) => (getShift(a.shift_id)?.start_time || '').localeCompare(getShift(b.shift_id)?.start_time || '')).map(r => `<tr><td>${esc(empName(getEmp(r.employee_id)))}</td><td>${esc(shiftLabel(getShift(r.shift_id)))}${r.event_name ? ' · ' + esc(r.event_name) : ''}</td></tr>`).join('')}</table>`).join('') || '<p class="muted">ยังไม่มีกะที่ประกาศในวันนี้</p>'}
+    <div class="sec">หยุด</div>${offs.length ? offs.map(r => `<span class="badge info" style="margin:2px">${esc(getEmp(r.employee_id)?.nickname || getEmp(r.employee_id)?.full_name)}</span>`).join('') : '<span class="muted">ไม่มี</span>'}</div>`;
+}
+
+/* ----- Roster editor (FR-01) ----- */
+function rosterGroups(u) { return u.role === 'hr' ? [...S.branch.filter(b => b.is_active).map(b => b.branch_id), 'back'] : [u.home_branch_id]; }
+function groupEmps(g) { return S.employee.filter(e => e.employee_status === 'active' && (g === 'back' ? e.role === 'staff_backoffice' : (e.home_branch_id === g && ['staff_sales','branch_manager'].includes(e.role)))); }
+function viewRoster() {
+  const u = ui.user, groups = rosterGroups(u);
+  if (!ui.rosterGroup || !groups.includes(ui.rosterGroup)) ui.rosterGroup = groups[0];
+  const g = ui.rosterGroup, wk = ui.rosterWeek || mondayOf(ymd(now())); ui.rosterWeek = wk;
+  const days = Array.from({length:7}, (_, i) => addDays(wk, i)), today = ymd(now());
+  const emps = groupEmps(g), shifts = S.shift_template;
+  const drafts = S.roster_entry.filter(r => r.roster_status === 'draft' && days.includes(r.work_date) && emps.some(e => e.employee_id === r.employee_id)).length;
+  return `<div class="card"><div class="row spread"><h2>จัด Roster</h2>
+    <div class="row"><button class="btn ghost small" data-act="rosterWeek" data-n="-7">◀ สัปดาห์ก่อน</button><button class="btn ghost small" data-act="rosterWeek" data-n="0">สัปดาห์นี้</button><button class="btn ghost small" data-act="rosterWeek" data-n="7">สัปดาห์ถัดไป ▶</button></div></div>
+    ${groups.length > 1 ? `<div class="tabs">${groups.map(x => `<button class="${x === g ? 'on' : ''}" data-act="rosterGroup" data-g="${x}">${esc(x === 'back' ? 'หลังบ้าน' : branchName(x))}</button>`).join('')}</div>` : `<p><b>${esc(branchName(g))}</b></p>`}
+    <p class="muted">สัปดาห์ ${fmtDate(wk)} – ${fmtDate(days[6])} · ช่องสีเหลือง = ฉบับร่าง (พนักงานยังไม่เห็น) · เมื่อเลือกกะแล้วระบบบันทึกทันที กด "ประกาศ" เพื่อให้พนักงานเห็น</p>
+    <div class="scroll"><table><tr><th>พนักงาน</th>${days.map(d => `<th class="${d === today ? 'today' : ''}">${WEEKDAY_TH[weekdayNo(d) - 1]}<br>${parseYmd(d).getDate()}</th>`).join('')}</tr>
+    ${emps.map(e => `<tr><td><b>${esc(e.nickname || e.full_name)}</b><br><span class="muted">${ROLE_TH[e.role]}</span></td>${days.map(d => {
+      const ro = S.roster_entry.find(r => r.roster_id === `${e.employee_id}_${d}`);
+      const val = !ro ? '' : (ro.is_day_off ? 'off' : (ro.entry_type === 'special_work' ? 'sw' : ro.shift_id));
+      const dis = ro && ro.entry_type === 'special_work' ? 'disabled' : '';
+      return `<td class="${d === today ? 'today' : ''}"><select class="${ro && ro.roster_status === 'draft' ? 'draft' : ''}" ${dis} data-change="rosterCell" data-emp="${e.employee_id}" data-date="${d}">
+        <option value="" ${val === '' ? 'selected' : ''}>—</option><option value="off" ${val === 'off' ? 'selected' : ''}>หยุด</option>
+        ${shifts.map(s => `<option value="${s.shift_id}" ${val === s.shift_id ? 'selected' : ''}>${esc(s.name)} ${s.start_time}</option>`).join('')}
+        ${val === 'sw' ? '<option value="sw" selected>กะพิเศษ</option>' : ''}</select></td>`; }).join('')}</tr>`).join('') || `<tr><td colspan="8" class="muted">ไม่มีพนักงานในกลุ่มนี้</td></tr>`}</table></div>
+    <div class="row end">${u.role === 'hr' && g === 'back' ? `<button class="btn ghost" data-act="fromPattern">เติมตามกะประจำ (ฉบับร่าง)</button>` : ''}
+      <button class="btn" data-act="publish" ${drafts ? '' : 'disabled'}>ประกาศ${drafts ? ` (${drafts} ช่องร่าง)` : ''}</button></div></div>`;
+}
+
+/* ----- Status today (manager/HR/CEO) ----- */
+function viewStatus() {
+  const u = ui.user, date = ui.statusDate || ymd(now()); ui.statusDate = date;
+  const rows = visibleEmps(u).map(e => dayInfo(e.employee_id, date)).filter(d => d.shift || d.state === 'leave');
+  const sorted = rows.sort((a, b) => (a.state === 'waiting' ? 0 : 1) - (b.state === 'waiting' ? 0 : 1));
+  return `<div class="card"><div class="row spread"><h2>สถานะเข้า-ออกงาน ${u.role === 'branch_manager' ? '(สาขาของฉัน)' : ''}</h2>
+    <div class="row"><button class="btn ghost small" data-act="statusDate" data-n="-1">◀</button><input type="date" class="f-in" style="width:auto" value="${date}" data-change="statusDateSet"><button class="btn ghost small" data-act="statusDate" data-n="1">▶</button></div></div>
+    <div class="scroll"><table><tr><th>พนักงาน</th><th>สาขา</th><th>กะ</th><th>เข้า</th><th>ออก</th><th>สถานะ</th></tr>
+    ${sorted.map(d => `<tr><td>${esc(empName(getEmp(d.empId)))}</td><td>${esc(branchName(d.ro?.branch_id))}</td><td>${d.shift ? esc(shiftLabel(d.shift)) : '—'}${d.ro?.event_name ? '<br>' + esc(d.ro.event_name) : ''}</td>
+      <td>${timeWithPhoto(d, 'in', u)}</td><td>${timeWithPhoto(d, 'out', u)}</td><td>${stateBadge(d)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">ไม่มีข้อมูลกะในวันนี้</td></tr>'}</table></div>
+    <p class="muted">รูปเปิดดูได้เมื่อมีข้อสงสัยเท่านั้น (ผู้จัดการดูเฉพาะสาขาตัวเอง · HR/CEO ดูได้ทั้งหมด)</p></div>`;
+}
+function timeWithPhoto(d, k, u) {
+  const rec = d.rec; if (!rec || !rec['clock_' + k + '_at']) return '—';
+  const t = fmtTime(new Date(rec['clock_' + k + '_at'])), ref = rec['clock_' + k + '_photo_ref'];
+  const photo = ref && P.photo(u, d) ? ` <button class="btn ghost small" data-act="photo" data-ref="${ref}" data-aid="${rec.attendance_id}" data-k="${k}">รูป</button>` : (ref ? '' : (rec.demo ? ' <span class="muted">(ตัวอย่าง)</span>' : (rec.photo_deleted_at ? ' <span class="muted">(รูปหมดอายุ)</span>' : '')));
+  return t + photo;
+}
+
+/* ----- Monthly summary (FR-03) ----- */
+function viewSummary() {
+  const u = ui.user, m = ui.summaryMonth || ymd(now()).slice(0, 7); ui.summaryMonth = m;
+  const rows = monthSummary(m), noRule = ENUM.penalty_rule_type.filter(t => !ruleFor(t, m + '-28'));
+  if (ui.summaryEmp) { const r = rows.find(x => x.emp.employee_id === ui.summaryEmp); if (r) return viewSummaryDetail(r, m); }
+  return `<div class="card"><div class="row spread"><h2>สรุป Attendance รายเดือน</h2>
+    <div class="row"><input type="month" class="f-in" style="width:auto" value="${m}" data-change="summaryMonthSet"><button class="btn" data-act="exportCsv">Export CSV</button></div></div>
+    ${noRule.length ? `<div class="banner">ยังไม่ได้ตั้งกฎ penalty: ${noRule.map(x => RULE_TH[x]).join(', ')} — ยอดหักจะแสดงว่า "ยังไม่ตั้งกฎ" (ไม่เดาตัวเลข · รอ memo ตาม OQ-2) ${u.role === 'hr' ? '· ตั้งได้ที่ ตั้งค่า → กฎ penalty' : ''}</div>` : ''}
+    <div class="scroll"><table><tr><th>พนักงาน</th><th>วันตามกะ</th><th>มา</th><th>สาย (ครั้ง/นาที)</th><th>ขาด</th><th>ลา</th><th>ลืมออก</th><th>ยอดหัก (บาท)</th></tr>
+    ${rows.map(r => `<tr><td><a href="#" data-act="summaryEmp" data-id="${r.emp.employee_id}">${esc(empName(r.emp))}</a></td><td>${r.scheduled}</td><td>${r.worked}</td><td>${r.lateCount} / ${r.lateMin}</td><td>${r.absent}</td><td>${r.leave}</td><td>${r.incomplete}</td><td>${esc(penaltyText(r.penalty))}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">ไม่มีข้อมูลในเดือนนี้</td></tr>'}</table></div>
+    <p class="muted">กดชื่อพนักงานเพื่อดูรายวันและเปิดรูปเฉพาะรายที่สงสัย · วันลาในรอบแรกให้ HR ทำเครื่องหมายเองในหน้ารายวัน (คำขอลาในระบบอยู่ Phase 2)</p></div>`;
+}
+function viewSummaryDetail(r, m) {
+  const u = ui.user;
+  return `<div class="card"><div class="row spread"><h2>${esc(empName(r.emp))} · ${m}</h2><button class="btn ghost small" data-act="summaryEmp" data-id="">← กลับ</button></div>
+    <div class="scroll"><table><tr><th>วัน</th><th>กะ</th><th>เข้า</th><th>ออก</th><th>สถานะ</th>${u.role === 'hr' ? '<th></th>' : ''}</tr>
+    ${r.days.map(d => `<tr><td>${fmtDate(d.date)}</td><td>${d.shift ? esc(shiftLabel(d.shift)) : '—'}</td><td>${timeWithPhoto(d, 'in', u)}</td><td>${timeWithPhoto(d, 'out', u)}</td><td>${stateBadge(d)}</td>
+      ${u.role === 'hr' ? `<td>${d.state === 'leave' ? `<button class="btn ghost small" data-act="unmarkLeave" data-emp="${d.empId}" data-date="${d.date}">ยกเลิกลา</button>` : (!d.rec?.clock_in_at && d.state !== 'upcoming' && d.state !== 'waiting' ? `<button class="btn ghost small" data-act="markLeave" data-emp="${d.empId}" data-date="${d.date}">ทำเครื่องหมายลา</button>` : '')}</td>` : ''}</tr>`).join('')}</table></div>
+    <p><b>ยอดหัก:</b> ${esc(penaltyText(r.penalty))}</p></div>`;
+}
+
+/* ----- Settings (HR) ----- */
+function viewSettings() {
+  const t = ui.settingsTab, tabs = [['employees','พนักงาน'],['branches','สาขา'],['shifts','กะ'],['patterns','กะประจำหลังบ้าน'],['rules','กฎ penalty'],['system','ระบบ/ข้อมูล']];
+  const body = { employees:setEmployees, branches:setBranches, shifts:setShifts, patterns:setPatterns, rules:setRules, system:setSystem }[t]();
+  return `<div class="card"><h2>ตั้งค่า</h2><div class="tabs">${tabs.map(([k, l]) => `<button class="${k === t ? 'on' : ''}" data-act="setTab" data-t="${k}">${l}</button>`).join('')}</div>${body}</div>`;
+}
+const setEmployees = () => `<div class="row end" style="margin:0 0 8px"><button class="btn" data-act="editEmp" data-id="">+ เพิ่มพนักงาน</button></div>
+  <div class="scroll"><table><tr><th>ชื่อ</th><th>Role</th><th>สาขา</th><th>กะ</th><th>สถานะ</th><th></th></tr>
+  ${S.employee.map(e => `<tr><td>${esc(empName(e))}<br><span class="muted">${esc(e.phone)} · ${e.org_type === 'external' ? 'ภายนอก' : 'ภายใน'}</span></td><td>${ROLE_TH[e.role]}</td><td>${esc(branchName(e.home_branch_id))}</td><td>${e.schedule_mode}</td>
+  <td><span class="badge ${e.employee_status === 'active' ? 'ok' : 'mute'}">${e.employee_status === 'active' ? 'ใช้งาน' : 'ปิดใช้งาน'}</span></td><td><button class="btn ghost small" data-act="editEmp" data-id="${e.employee_id}">แก้ไข</button></td></tr>`).join('')}</table></div>`;
+const setBranches = () => `<div class="row end" style="margin:0 0 8px"><button class="btn" data-act="editBranch" data-id="">+ เพิ่มสาขา</button></div>
+  <table><tr><th>สาขา</th><th>สถานะ</th><th></th></tr>${S.branch.map(b => `<tr><td>${esc(b.name_en)} · ${esc(b.name_th)}</td><td>${b.is_active ? 'ใช้งาน' : 'ปิด'}</td><td><button class="btn ghost small" data-act="editBranch" data-id="${b.branch_id}">แก้ไข</button></td></tr>`).join('')}</table>`;
+const setShifts = () => `<p class="muted">เวลากะตัวอย่างเท่านั้น — เวลากะจริงรอข้อมูลตาม OQ-8</p><div class="row end" style="margin:0 0 8px"><button class="btn" data-act="editShift" data-id="">+ เพิ่มกะ</button></div>
+  <table><tr><th>กะ</th><th>เวลา</th><th></th></tr>${S.shift_template.map(s => `<tr><td>${esc(s.name)}</td><td>${s.start_time}–${s.end_time}${s.crosses_midnight ? ' (ข้ามเที่ยงคืน)' : ''}</td><td><button class="btn ghost small" data-act="editShift" data-id="${s.shift_id}">แก้ไข</button></td></tr>`).join('')}</table>`;
+function setPatterns() {
+  const emps = S.employee.filter(e => e.role === 'staff_backoffice' && e.employee_status === 'active');
+  const opt = (sel) => `<option value="" ${sel === '' ? 'selected' : ''}>—</option><option value="off" ${sel === 'off' ? 'selected' : ''}>หยุด</option>${S.shift_template.map(s => `<option value="${s.shift_id}" ${sel === s.shift_id ? 'selected' : ''}>${esc(s.name)} ${s.start_time}</option>`).join('')}`;
+  return `<p class="muted">กะประจำรายสัปดาห์ของพนักงานหลังบ้าน (BR-24) ใช้ปุ่ม "เติมตามกะประจำ" ในหน้า จัด Roster → หลังบ้าน เพื่อสร้างฉบับร่างล่วงหน้า</p>
+  <div class="scroll"><table><tr><th>พนักงาน</th>${WEEKDAY_TH.map(w => `<th>${w}</th>`).join('')}</tr>
+  ${emps.map(e => `<tr><td>${esc(e.nickname)}</td>${[1,2,3,4,5,6,7].map(w => { const p = S.weekly_pattern.find(x => x.pattern_id === `${e.employee_id}_${w}`); const sel = !p ? '' : (p.shift_id ? p.shift_id : 'off'); return `<td><select data-change="patternCell" data-emp="${e.employee_id}" data-w="${w}">${opt(sel)}</select></td>`; }).join('')}</tr>`).join('')}</table></div>`;
+}
+const setRules = () => `<p class="muted">กฎ penalty เป็นข้อมูลที่ตั้งได้ ไม่ฝังในโค้ด · ค่าจริงรอ memo (OQ-2) — ยังไม่มีค่าเริ่มต้น</p>
+  <div class="row end" style="margin:0 0 8px"><button class="btn" data-act="addRule">+ เพิ่มกฎ</button></div>
+  <table><tr><th>ประเภท</th><th>เงื่อนไข</th><th>หัก</th><th>เริ่มใช้</th><th>อ้างอิง memo</th><th></th></tr>
+  ${S.penalty_rule.map(r => `<tr><td>${RULE_TH[r.rule_type]}</td><td>${r.rule_type === 'late' ? `เกิน ${r.params.grace_minutes || 0} นาที` : '—'}</td><td>${money(r.params.amount)} ${r.params.unit === 'per_minute' ? 'บาท/นาที' : 'บาท/ครั้ง'}</td><td>${r.effective_from}</td><td>${esc(r.source_memo_ref || '')}</td><td><button class="btn ghost small danger" data-act="delRule" data-id="${r.rule_id}">ลบ</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">ยังไม่มีกฎ</td></tr>'}</table>`;
+function setSystem() {
+  const off = clockOffset ? now() : null;
+  return `<h3>สำรอง/คืนข้อมูล</h3><p class="muted">ข้อมูลอยู่ในเบราว์เซอร์เครื่องนี้เท่านั้น (ไม่ซิงก์ข้ามเครื่อง) ล้างเบราว์เซอร์แล้วข้อมูลหาย — Export สำรองเป็นประจำ</p>
+  <div class="row"><button class="btn" data-act="exportJson" data-photos="0">Export JSON</button><button class="btn ghost" data-act="exportJson" data-photos="1">Export JSON (รวมรูป)</button>
+  <label class="btn ghost" style="cursor:pointer">Import JSON<input type="file" accept="application/json" data-change="importJson" hidden></label></div>
+  <h3 class="sec">ตั้งค่าระบบ</h3><label class="f">ถือว่า "ลืม Clock out" เมื่อพ้นเวลาเลิกกะไปกี่นาที (ตัวอย่าง [ASSUMPTION])</label>
+  <input class="f-in" style="max-width:200px" type="number" min="0" value="${cutoffMin()}" data-change="cutoffSet">
+  <h3 class="sec">เครื่องมือทดสอบ (ต้นแบบเท่านั้น)</h3><span class="dev">PRD NFR-09: Phase 1 ใช้เวลาจากอุปกรณ์</span>
+  <label class="f">จำลองเวลาปัจจุบัน ${off ? `(ตอนนี้: ${fmtDateTime(off)})` : '(ใช้เวลาจริง)'}</label>
+  <div class="row"><input class="f-in" style="max-width:260px" type="datetime-local" id="simTime"><button class="btn ghost small" data-act="simSet">ตั้งเวลา</button><button class="btn ghost small" data-act="simReset">ใช้เวลาจริง</button></div>
+  <div class="row" style="margin-top:14px"><button class="btn danger" data-act="resetDemo">รีเซ็ตเป็นข้อมูลตัวอย่าง</button></div>`;
+}
+
+/* ---------- Modals & forms ---------- */
+const closeModal = () => { stopStream(); $('#modal').innerHTML = ''; };
+function fieldHtml(f) {
+  const v = f.value ?? '';
+  if (f.type === 'select') return `<label class="f">${esc(f.label)}</label><select class="f-in" name="${f.name}">${f.options.map(o => `<option value="${esc(o.v)}" ${String(o.v) === String(v) ? 'selected' : ''}>${esc(o.l)}</option>`).join('')}</select>`;
+  if (f.type === 'checkbox') return `<label class="f"><input type="checkbox" name="${f.name}" ${v ? 'checked' : ''}> ${esc(f.label)}</label>`;
+  return `<label class="f">${esc(f.label)}</label><input class="f-in" name="${f.name}" type="${f.type || 'text'}" value="${esc(v)}" ${f.required ? 'required' : ''} ${f.step ? `step="${f.step}"` : ''} ${f.type === 'password' ? 'autocomplete="new-password"' : ''}>`;
+}
+function formModal(title, fields, onSubmit) {
+  $('#modal').innerHTML = `<div class="overlay"><form class="sheet" id="mf"><h3>${esc(title)}</h3>${fields.map(fieldHtml).join('')}
+    <div class="row end"><button type="button" class="btn ghost" data-act="closeModal">ยกเลิก</button><button class="btn" type="submit">บันทึก</button></div></form></div>`;
+  $('#mf').onsubmit = async ev => {
+    ev.preventDefault(); const el = ev.target.elements, v = {};
+    fields.forEach(f => v[f.name] = f.type === 'checkbox' ? el[f.name].checked : el[f.name].value);
+    try { await onSubmit(v); closeModal(); render(); } catch (err) { toast(err.message || String(err)); }
+  };
+}
+const brOpts = (withNone) => [...(withNone ? [{ v:'', l:'— ไม่ผูกสาขา (หลังบ้าน/ส่วนกลาง) —' }] : []), ...S.branch.map(b => ({ v:b.branch_id, l:b.name_en }))];
+function empForm(id) {
+  const e = id ? getEmp(id) : { role:'staff_sales', org_type:'internal', employee_status:'active', schedule_mode:'fixed', home_branch_id:'b_ctw', start_date:ymd(now()) };
+  formModal(id ? 'แก้ไขพนักงาน' : 'เพิ่มพนักงาน', [
+    { name:'full_name', label:'ชื่อ-นามสกุล', value:e.full_name, required:true }, { name:'nickname', label:'ชื่อเล่น', value:e.nickname },
+    { name:'phone', label:'เบอร์โทร', value:e.phone, type:'tel' },
+    { name:'role', label:'Role', type:'select', value:e.role, options:ENUM.role.map(r => ({ v:r, l:ROLE_TH[r] })) },
+    { name:'org_type', label:'สังกัด', type:'select', value:e.org_type, options:[{ v:'internal', l:'ภายใน' }, { v:'external', l:'ภายนอก (HR ที่จ้างดูแล)' }] },
+    { name:'home_branch_id', label:'สาขาหลัก', type:'select', value:e.home_branch_id || '', options:brOpts(true) },
+    { name:'start_date', label:'วันเริ่มงาน', type:'date', value:e.start_date },
+    { name:'schedule_mode', label:'รูปแบบกะ (flexible = Later ยังไม่รองรับ)', type:'select', value:e.schedule_mode, options:ENUM.schedule_mode.map(x => ({ v:x, l:x })) },
+    { name:'employee_status', label:'สถานะ', type:'select', value:e.employee_status, options:[{ v:'active', l:'ใช้งาน' }, { v:'inactive', l:'ปิดใช้งาน' }] },
+    { name:'pin', label: id ? 'PIN ใหม่ (เว้นว่าง = ไม่เปลี่ยน)' : 'PIN', type:'password', required:!id }
+  ], async v => {
+    if (v.schedule_mode === 'flexible') throw new Error('schedule_mode = flexible ยังไม่รองรับ (Later)');
+    const o = { ...e, employee_id: id || uid('e_'), full_name:v.full_name.trim(), nickname:v.nickname.trim(), phone:v.phone.trim(), role:v.role, org_type:v.org_type, home_branch_id:v.home_branch_id || null, start_date:v.start_date, schedule_mode:v.schedule_mode, employee_status:v.employee_status };
+    if (v.pin) o.pin_hash = await hashPin(v.pin);
+    if (['branch_manager','staff_sales'].includes(o.role) && !o.home_branch_id) throw new Error('พนักงานขาย/ผู้จัดการต้องเลือกสาขาหลัก');
+    await Data.save('employee', o);
+  });
+}
+const branchForm = id => { const b = id ? getBranch(id) : { is_active:true };
+  formModal(id ? 'แก้ไขสาขา' : 'เพิ่มสาขา', [{ name:'name_en', label:'ชื่อ (EN)', value:b.name_en, required:true }, { name:'name_th', label:'ชื่อ (TH)', value:b.name_th, required:true }, { name:'is_active', label:'ใช้งาน', type:'checkbox', value:b.is_active }],
+    async v => Data.save('branch', { ...b, branch_id: id || uid('b_'), name_en:v.name_en.trim(), name_th:v.name_th.trim(), is_active:v.is_active })); };
+const shiftForm = id => { const s = id ? getShift(id) : { start_time:'10:00', end_time:'19:00', crosses_midnight:false };
+  formModal(id ? 'แก้ไขกะ' : 'เพิ่มกะ', [{ name:'name', label:'ชื่อกะ', value:s.name, required:true }, { name:'start_time', label:'เริ่ม', type:'time', value:s.start_time, required:true }, { name:'end_time', label:'เลิก', type:'time', value:s.end_time, required:true }, { name:'crosses_midnight', label:'ข้ามเที่ยงคืน', type:'checkbox', value:s.crosses_midnight }],
+    async v => Data.save('shift_template', { ...s, shift_id: id || uid('s_'), name:v.name.trim(), start_time:v.start_time, end_time:v.end_time, crosses_midnight:v.crosses_midnight })); };
+const ruleForm = () => formModal('เพิ่มกฎ penalty (จาก memo)', [
+  { name:'rule_type', label:'ประเภท', type:'select', value:'late', options:ENUM.penalty_rule_type.map(x => ({ v:x, l:RULE_TH[x] })) },
+  { name:'grace_minutes', label:'สาย: นับว่าสายเมื่อเกิน (นาที) — ใช้กับประเภท "มาสาย" เท่านั้น', type:'number', value:0, step:'1' },
+  { name:'amount', label:'จำนวนที่หัก (บาท)', type:'number', value:'', required:true, step:'0.01' },
+  { name:'unit', label:'หน่วย (มาสายเท่านั้น: ต่อครั้ง/ต่อนาที)', type:'select', value:'per_incident', options:[{ v:'per_incident', l:'ต่อครั้ง' }, { v:'per_minute', l:'ต่อนาที' }] },
+  { name:'effective_from', label:'เริ่มใช้ตั้งแต่', type:'date', value:ymd(now()), required:true }, { name:'source_memo_ref', label:'อ้างอิง memo' }
+], async v => { if (Number(v.amount) < 0) throw new Error('จำนวนเงินต้องไม่ติดลบ');
+  await Data.save('penalty_rule', { rule_id:uid('r_'), rule_type:v.rule_type, params:{ grace_minutes: v.rule_type === 'late' ? Number(v.grace_minutes) || 0 : 0, amount:Number(v.amount), unit: v.rule_type === 'late' ? v.unit : 'per_incident' }, effective_from:v.effective_from, source_memo_ref:v.source_memo_ref }); });
+
+/* ---------- Camera / clock in-out (FR-02, BR-01/02/03) ---------- */
+let stream = null, facing = 'user', capture = null;
+function stopStream() { if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } }
+function openClock(kind) {
+  const u = ui.user, t = ymd(now());
+  let d;
+  if (kind === 'in') {
+    d = dayInfo(u.employee_id, t);
+    if (!d.shift) return toast('วันนี้ไม่มีกะที่ประกาศ — Clock in ไม่ได้');
+    if (d.rec && d.rec.clock_in_at) return toast('Clock in ของกะนี้แล้ว');
+  } else {
+    const o = openRecord(u.employee_id); if (!o) return toast('ยังไม่ได้ Clock in — Clock out ไม่ได้');
+    d = dayInfo(u.employee_id, o.work_date);
+  }
+  capture = { kind, d, blob:null, at:null };
+  $('#modal').innerHTML = `<div class="overlay"><div class="sheet"><h3>${kind === 'in' ? 'Clock in' : 'Clock out'} · ถ่ายรูปสด</h3>
+    ${FAKECAM ? '<p class="dev">โหมดกล้องจำลอง (dev, localhost เท่านั้น)</p>' : ''}
+    <div id="camErr" class="banner bad" style="display:none"></div>
+    <div id="camBox"><video id="cam" playsinline muted autoplay></video></div>
+    <div id="prevBox" style="display:none"><canvas id="prev" class="prev"></canvas></div>
+    <p class="muted" id="camHint">เปิดกล้องและถ่ายรูปเดี๋ยวนี้ ระบบจะประทับวัน-เวลาลงในรูป · เลือกรูปจากแกลเลอรีไม่ได้</p>
+    <div class="row end" id="camBtns"><button class="btn ghost" data-act="closeModal">ยกเลิก</button><button class="btn ghost" data-act="flipCam">สลับกล้อง</button><button class="btn" data-act="shoot" id="shootBtn">ถ่ายรูป</button></div></div></div>`;
+  startCamera();
+}
+async function startCamera() {
+  stopStream(); const err = $('#camErr'), v = $('#cam'); if (!v) return;
+  if (FAKECAM) return;
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('ไม่รองรับกล้องบนอุปกรณ์/ที่อยู่นี้ (ต้องเปิดผ่าน HTTPS หรือ localhost)');
+    stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:facing }, audio:false });
+    v.srcObject = stream; await v.play(); err.style.display = 'none';
+  } catch (e) {
+    err.style.display = 'block'; $('#shootBtn').disabled = true;
+    err.textContent = (e && e.name === 'NotAllowedError') ? 'ไม่ได้รับอนุญาตให้ใช้กล้อง — กรุณาเปิดสิทธิ์กล้องให้เว็บนี้ในการตั้งค่าเบราว์เซอร์ แล้วลองใหม่ (บันทึกเวลาไม่ได้หากไม่มีรูป)' : 'เปิดกล้องไม่ได้: ' + (e.message || e) + ' — บันทึกเวลาไม่ได้หากไม่มีรูป';
+  }
+}
+function shoot() {
+  const v = $('#cam'), c = $('#prev'), at = now(); capture.at = at;
+  const vw = v.videoWidth || 640, vh = v.videoHeight || 480, w = Math.min(720, vw), h = Math.round(vh * w / vw);
+  c.width = w; c.height = h; const g = c.getContext('2d');
+  if (FAKECAM) { const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#7D80E0'); gr.addColorStop(1, '#D1569A'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.font = '28px sans-serif'; g.fillText('FAKE CAMERA (dev)', 20, 60); }
+  else { if (!stream) return; g.drawImage(v, 0, 0, w, h); }
+  const u = ui.user, line1 = fmtDateTime(at), line2 = `${u.nickname || u.full_name} · ${capture.kind === 'in' ? 'เข้างาน' : 'ออกงาน'}`;
+  g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, h - 56, w, 56); g.fillStyle = '#fff'; g.font = 'bold 18px sans-serif'; g.fillText(line1, 12, h - 32); g.font = '16px sans-serif'; g.fillText(line2, 12, h - 10);
+  c.toBlob(b => { capture.blob = b; }, 'image/jpeg', 0.75);
+  $('#camBox').style.display = 'none'; $('#prevBox').style.display = 'block'; $('#camErr').style.display = 'none';
+  $('#camHint').textContent = 'ตรวจรูปและกดยืนยัน หากไม่ชัดให้ถ่ายใหม่';
+  $('#camBtns').innerHTML = `<button class="btn ghost" data-act="closeModal">ยกเลิก</button><button class="btn ghost" data-act="retake">ถ่ายใหม่</button><button class="btn" data-act="confirmClock">ยืนยัน ${capture.kind === 'in' ? 'Clock in' : 'Clock out'}</button>`;
+}
+async function confirmClock() {
+  if (!capture || !capture.blob) return toast('กำลังประมวลผลรูป ลองอีกครั้ง');
+  const u = ui.user, { kind, d, at, blob } = capture, photoId = uid('ph_');
+  await DB.put('photo', { photo_id:photoId, blob, created_at:at.toISOString() });
+  if (kind === 'in') {
+    const rec = { attendance_id:uid('att'), employee_id:u.employee_id, roster_id:d.ro.roster_id, work_date:d.date, clock_in_at:at.toISOString(), clock_in_photo_ref:photoId, clock_out_at:null, clock_out_photo_ref:null, attendance_status:'on_time', late_minutes:0, photo_deleted_at:null };
+    await Data.save('attendance_record', rec); await persistDerived(rec);
+    toast('Clock in เรียบร้อย ' + fmtTime(at));
+  } else {
+    const rec = openRecord(u.employee_id); rec.clock_out_at = at.toISOString(); rec.clock_out_photo_ref = photoId;
+    await persistDerived(rec); toast('Clock out เรียบร้อย ' + fmtTime(at));
+  }
+  capture = null; closeModal(); render();
+}
+async function showPhoto(ref, aid, k) {
+  const row = await DB.get('photo', ref); if (!row) return toast('ไม่พบรูป (อาจหมดอายุ)');
+  const rec = S.attendance_record.find(a => a.attendance_id === aid), url = URL.createObjectURL(row.blob);
+  $('#modal').innerHTML = `<div class="overlay"><div class="sheet"><h3>รูป ${k === 'in' ? 'Clock in' : 'Clock out'} · ${esc(empName(getEmp(rec.employee_id)))}</h3><img src="${url}" style="width:100%;border-radius:14px">
+    <p class="muted">เวลาที่บันทึก: ${fmtDateTime(new Date(rec['clock_' + k + '_at']))}</p><div class="row end"><button class="btn" data-act="closeModal">ปิด</button></div></div></div>`;
+}
+
+/* ---------- Export / import (JSON, CSV) ---------- */
+function download(name, mime, content) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], { type:mime })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+const blobToDataUrl = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
+async function exportJson(withPhotos) {
+  const out = { app:'hr-attendance', version:1, exported_at:new Date().toISOString(), data:{} };
+  STORES.filter(s => s !== 'photo').forEach(s => out.data[s] = S[s]);
+  if (withPhotos) { out.photos = []; for (const p of await DB.all('photo')) out.photos.push({ photo_id:p.photo_id, created_at:p.created_at, data_url:await blobToDataUrl(p.blob) }); }
+  download(`hr-attendance-${ymd(now())}.json`, 'application/json', JSON.stringify(out));
+}
+async function importJson(file) {
+  const j = JSON.parse(await file.text());
+  if (j.app !== 'hr-attendance' || !j.data) throw new Error('ไฟล์ไม่ใช่ข้อมูลของระบบนี้');
+  if (!confirm('นำเข้าจะแทนที่ข้อมูลทั้งหมดในเครื่องนี้ ต้องการดำเนินการต่อหรือไม่?')) return;
+  await Data.wipe();
+  for (const s of STORES.filter(x => x !== 'photo')) for (const o of (j.data[s] || [])) await Data.save(s, o);
+  for (const p of (j.photos || [])) await DB.put('photo', { photo_id:p.photo_id, created_at:p.created_at, blob: await (await fetch(p.data_url)).blob() });
+  clockOffset = Number(setting('clock_offset_ms', 0)); ui.user = null; sessionStorage.removeItem('hra_user'); toast('นำเข้าข้อมูลเรียบร้อย'); render();
+}
+function exportCsv() {
+  const m = ui.summaryMonth, rows = monthSummary(m), q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const head = ['employee_id','full_name','branch','month','scheduled_days','worked_days','late_count','late_minutes','absent_days','leave_days','incomplete_count','penalty_total','penalty_note'];
+  const lines = [head.join(',')].concat(rows.map(r => [r.emp.employee_id, r.emp.full_name, branchName(r.emp.home_branch_id), m, r.scheduled, r.worked, r.lateCount, r.lateMin, r.absent, r.leave, r.incomplete, r.penalty.missing.size ? '' : r.penalty.amount, r.penalty.missing.size ? 'ยังไม่ตั้งกฎ: ' + [...r.penalty.missing].map(x => RULE_TH[x]).join('/') : ''].map(q).join(',')));
+  download(`attendance-${m}.csv`, 'text/csv;charset=utf-8', '﻿' + lines.join('\r\n'));
+}
+
+/* ---------- Actions ---------- */
+const ACT = {
+  tab: d => { ui.tab = d.tab; ui.summaryEmp = null; render(); },
+  logout: () => { ui.user = null; sessionStorage.removeItem('hra_user'); closeModal(); render(); },
+  closeModal: () => { capture = null; closeModal(); },
+  clock: d => openClock(d.kind),
+  flipCam: () => { facing = facing === 'user' ? 'environment' : 'user'; startCamera(); },
+  shoot: () => shoot(),
+  retake: () => { capture.blob = null; $('#prevBox').style.display = 'none'; $('#camBox').style.display = 'block'; $('#camHint').textContent = 'เปิดกล้องและถ่ายรูปเดี๋ยวนี้'; $('#camBtns').innerHTML = `<button class="btn ghost" data-act="closeModal">ยกเลิก</button><button class="btn ghost" data-act="flipCam">สลับกล้อง</button><button class="btn" data-act="shoot" id="shootBtn">ถ่ายรูป</button>`; },
+  confirmClock: () => confirmClock(),
+  photo: d => showPhoto(d.ref, d.aid, d.k),
+  teamDate: d => { ui.teamDate = Number(d.n) === 0 ? ymd(now()) : addDays(ui.teamDate || ymd(now()), Number(d.n)); render(); },
+  statusDate: d => { ui.statusDate = addDays(ui.statusDate || ymd(now()), Number(d.n)); render(); },
+  rosterWeek: d => { ui.rosterWeek = Number(d.n) === 0 ? mondayOf(ymd(now())) : addDays(ui.rosterWeek, Number(d.n)); render(); },
+  rosterGroup: d => { ui.rosterGroup = d.g; render(); },
+  publish: async () => {
+    const g = ui.rosterGroup; if (!P.editGroup(ui.user, g)) return toast('ไม่มีสิทธิ์ประกาศ roster ของกลุ่มนี้');
+    const days = Array.from({length:7}, (_, i) => addDays(ui.rosterWeek, i)), ids = groupEmps(g).map(e => e.employee_id), stamp = new Date().toISOString(); let n = 0;
+    for (const r of S.roster_entry.filter(x => x.roster_status === 'draft' && days.includes(x.work_date) && ids.includes(x.employee_id))) { r.roster_status = 'published'; r.published_at = stamp; r.published_by = ui.user.employee_id; r.updated_at = stamp; await Data.save('roster_entry', r); n++; }
+    toast(`ประกาศ roster แล้ว ${n} รายการ`); render();
+  },
+  fromPattern: async () => { // BR-24
+    const days = Array.from({length:7}, (_, i) => addDays(ui.rosterWeek, i)); let n = 0;
+    for (const e of groupEmps('back')) { if (e.schedule_mode !== 'fixed') continue;
+      for (const d of days) { const id = `${e.employee_id}_${d}`; if (S.roster_entry.find(r => r.roster_id === id)) continue;
+        const p = S.weekly_pattern.find(x => x.pattern_id === `${e.employee_id}_${weekdayNo(d)}`); if (!p) continue;
+        await Data.save('roster_entry', { roster_id:id, employee_id:e.employee_id, branch_id:null, work_date:d, shift_id:p.shift_id, is_day_off:!p.shift_id, entry_type:'regular', event_name:null, roster_status:'draft', published_at:null, published_by:null, updated_at:new Date().toISOString() }); n++; } }
+    toast(n ? `เติมฉบับร่าง ${n} ช่อง — ตรวจแล้วกด "ประกาศ"` : 'ไม่มีช่องว่างที่ต้องเติม'); render();
+  },
+  summaryEmp: d => { ui.summaryEmp = d.id || null; render(); },
+  exportCsv: () => exportCsv(),
+  markLeave: async d => { // interim until FR-04 (Phase 2)
+    const ro = S.roster_entry.find(r => r.employee_id === d.emp && r.work_date === d.date);
+    await Data.save('attendance_record', { attendance_id:uid('att'), employee_id:d.emp, roster_id: ro ? ro.roster_id : null, work_date:d.date, clock_in_at:null, clock_in_photo_ref:null, clock_out_at:null, clock_out_photo_ref:null, attendance_status:'leave', late_minutes:0, photo_deleted_at:null, manual_leave:true }); render();
+  },
+  unmarkLeave: async d => { const r = S.attendance_record.find(a => a.employee_id === d.emp && a.work_date === d.date && a.manual_leave); if (r) await Data.remove('attendance_record', r.attendance_id); render(); },
+  setTab: d => { ui.settingsTab = d.t; render(); },
+  editEmp: d => empForm(d.id), editBranch: d => branchForm(d.id), editShift: d => shiftForm(d.id), addRule: () => ruleForm(),
+  delRule: async d => { if (confirm('ลบกฎนี้?')) { await Data.remove('penalty_rule', d.id); render(); } },
+  exportJson: d => exportJson(d.photos === '1'),
+  simSet: async () => { const v = $('#simTime').value; if (!v) return toast('เลือกวัน-เวลาก่อน'); clockOffset = new Date(v).getTime() - Date.now(); await Data.save('settings', { key:'clock_offset_ms', value:clockOffset }); render(); },
+  simReset: async () => { clockOffset = 0; await Data.save('settings', { key:'clock_offset_ms', value:0 }); render(); },
+  resetDemo: async () => { if (!confirm('รีเซ็ตข้อมูลทั้งหมดเป็นข้อมูลตัวอย่าง? (ข้อมูลที่มีอยู่จะหาย)')) return; await DB.clear('photo'); await seedDemo(); ui.user = null; sessionStorage.removeItem('hra_user'); render(); toast('รีเซ็ตเรียบร้อย'); }
+};
+const CHG = {
+  rosterCell: async (d, el) => {
+    const g = ui.rosterGroup; if (!P.editGroup(ui.user, g)) return toast('ไม่มีสิทธิ์แก้ roster ของกลุ่มนี้');
+    const id = `${d.emp}_${d.date}`, val = el.value; let ro = S.roster_entry.find(r => r.roster_id === id);
+    if (val === '') { if (ro) await Data.remove('roster_entry', id); return render(); }
+    const stamp = new Date().toISOString();
+    if (!ro) ro = { roster_id:id, employee_id:d.emp, branch_id: g === 'back' ? null : g, work_date:d.date, entry_type:'regular', event_name:null, roster_status:'draft', published_at:null, published_by:null };
+    ro.shift_id = val === 'off' ? null : val; ro.is_day_off = val === 'off'; ro.updated_at = stamp;
+    await Data.save('roster_entry', ro); render();
+  },
+  patternCell: async (d, el) => {
+    const id = `${d.emp}_${d.w}`, v = el.value;
+    if (v === '') await Data.remove('weekly_pattern', id);
+    else await Data.save('weekly_pattern', { pattern_id:id, employee_id:d.emp, weekday:Number(d.w), shift_id: v === 'off' ? null : v, valid_from:'2000-01-01', valid_to:null });
+    toast('บันทึกกะประจำแล้ว');
+  },
+  summaryMonthSet: (d, el) => { if (el.value) { ui.summaryMonth = el.value; ui.summaryEmp = null; render(); } },
+  statusDateSet: (d, el) => { if (el.value) { ui.statusDate = el.value; render(); } },
+  cutoffSet: async (d, el) => { await Data.save('settings', { key:'incomplete_cutoff_minutes', value:Math.max(0, Number(el.value) || 0) }); toast('บันทึกแล้ว'); },
+  importJson: async (d, el) => { if (el.files[0]) await importJson(el.files[0]); el.value = ''; }
+};
+document.addEventListener('click', async e => {
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  if (el.tagName === 'A') e.preventDefault();
+  try { await ACT[el.dataset.act](el.dataset, el); } catch (err) { console.error(err); toast(err.message || String(err)); }
+});
+document.addEventListener('change', async e => {
+  const el = e.target.closest('[data-change]'); if (!el) return;
+  try { await CHG[el.dataset.change](el.dataset, el); } catch (err) { console.error(err); toast(err.message || String(err)); }
+});
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'loginForm') return; e.preventDefault();
+  const f = e.target.elements, emp = getEmp(f.emp.value), h = await hashPin(f.pin.value);
+  if (!emp || emp.pin_hash !== h) return toast('PIN ไม่ถูกต้อง');
+  ui.user = emp; ui.tab = 'home'; sessionStorage.setItem('hra_user', emp.employee_id); render();
+});
+
+/* ---------- Boot ---------- */
+(async function boot() {
+  try {
+    await DB.open(); await Data.load();
+    if (!S.employee.length) await seedDemo();
+    clockOffset = Number(setting('clock_offset_ms', 0)) || 0;
+    await purgeOldPhotos();
+    const sid = sessionStorage.getItem('hra_user'); const e = sid && getEmp(sid); if (e && e.employee_status === 'active') ui.user = e;
+    render();
+    setInterval(() => { if (ui.user && ui.tab === 'home' && !$('#modal').innerHTML) render(); }, 30000);
+  } catch (err) { console.error(err); $('#app').innerHTML = `<main><div class="card"><h2>เริ่มระบบไม่สำเร็จ</h2><p>${esc(err.message || err)}</p></div></main>`; }
+})();
+</script>
+</body>
+</html>
