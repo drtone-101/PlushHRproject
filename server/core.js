@@ -81,7 +81,7 @@ function createApp({ query, secret, now = () => new Date() }) {
     return { status: 200, headers: { 'Set-Cookie': setCookie(makeToken(emp.employee_id), SESSION_HOURS * 3600) }, json: { user: publicEmp(emp, emp), now: now().toISOString() } };
   }
 
-  /* Self sign-up: creates a PENDING account with no access until HR approves it (assigns role/branch). */
+  /* Self sign-up: creates an ACTIVE low-privilege account (staff_backoffice, no branch) and logs in. HR can change role/branch later. */
   async function signup(req) {
     const b = req.body || {}, email = normEmail(b.email), name = String(b.full_name || '').trim().slice(0, 100), password = String(b.password || '');
     const keys = [['s:' + (req.ip || 'unknown'), SIGNUP_LIMIT]];
@@ -91,11 +91,11 @@ function createApp({ query, secret, now = () => new Date() }) {
     if (!validSecret(password)) throw bad('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร');
     const emps = await allDocs('employee');
     if (emps.some(e => normEmail(e.email) === email)) throw bad('อีเมลนี้ถูกใช้แล้ว ลองเข้าสู่ระบบ หรือติดต่อ HR');
-    if (emps.filter(e => e.employee_status === 'pending').length >= MAX_PENDING) throw new HttpError(503, 'มีคำขอสมัครค้างอยู่มากเกินไป กรุณาติดต่อ HR');
-    await fail(keys);
+        await fail(keys);
     const id = 'e_' + crypto.randomBytes(8).toString('hex');
-    await putDoc('employee', id, { employee_id: id, full_name: name, nickname: String(b.nickname || '').trim().slice(0, 50), email, phone: null, role: 'staff_sales', org_type: 'internal', home_branch_id: null, start_date: null, employee_status: 'pending', schedule_mode: 'fixed', pin_hash: hashPin(password), signed_up_at: now().toISOString() });
-    return { status: 200, json: { ok: true, message: 'ส่งคำขอสมัครแล้ว กรุณารอ HR อนุมัติและกำหนดสาขา/สิทธิ์ให้' } };
+    await putDoc('employee', id, { employee_id: id, full_name: name, nickname: String(b.nickname || '').trim().slice(0, 50), email, phone: null, role: 'staff_backoffice', org_type: 'internal', home_branch_id: null, start_date: null, employee_status: 'active', self_signup: true, schedule_mode: 'fixed', pin_hash: hashPin(password), signed_up_at: now().toISOString() });
+    const emp = await getDoc('employee', id);
+    return { status: 200, headers: { 'Set-Cookie': setCookie(makeToken(id), SESSION_HOURS * 3600) }, json: { ok: true, user: publicEmp(emp, emp), now: now().toISOString() } };
   }
 
   async function data(u) {
@@ -144,7 +144,7 @@ function createApp({ query, secret, now = () => new Date() }) {
       let pin_hash = existing?.pin_hash;
       if (obj.pin) { if (!validSecret(obj.pin)) throw bad('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร'); pin_hash = hashPin(obj.pin); }
       if (!pin_hash) throw bad('ต้องตั้งรหัสผ่าน');
-      return { employee_id: key, full_name: str(obj.full_name).trim(), nickname: str(obj.nickname, 50) || '', email: em || null, phone: ph || null, role: obj.role, org_type: obj.org_type, home_branch_id: obj.home_branch_id || null, start_date: isDate(obj.start_date) ? obj.start_date : null, employee_status: obj.employee_status, schedule_mode: obj.schedule_mode, pin_hash, ...(existing?.signed_up_at ? { signed_up_at: existing.signed_up_at } : {}) };
+      return { employee_id: key, full_name: str(obj.full_name).trim(), nickname: str(obj.nickname, 50) || '', email: em || null, phone: ph || null, role: obj.role, org_type: obj.org_type, home_branch_id: obj.home_branch_id || null, start_date: isDate(obj.start_date) ? obj.start_date : null, employee_status: obj.employee_status, schedule_mode: obj.schedule_mode, pin_hash, ...(existing?.signed_up_at ? { signed_up_at: existing.signed_up_at } : {}), ...(existing?.self_signup ? { self_signup: true } : {}) };
     }
     if (store === 'roster_entry') {
       if (!isDate(obj.work_date) || !(await getDoc('employee', obj.employee_id))) throw bad('ข้อมูล roster ไม่ถูกต้อง');

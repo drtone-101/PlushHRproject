@@ -249,7 +249,7 @@ function viewLogin() {
     <label class="f">อีเมล</label><input class="f-in" name="email" type="email" autocomplete="email" required>
     <label class="f">รหัสผ่าน (อย่างน้อย 8 ตัวอักษร)</label><input class="f-in" name="password" type="password" minlength="8" autocomplete="new-password" required>
     <div class="row end"><button class="btn ghost" type="button" data-act="authMode" data-m="login">ยกเลิก</button><button class="btn" type="submit">สมัครสมาชิก</button></div></form>
-    <p class="muted">หลังสมัคร บัญชีจะยังเข้าใช้งานไม่ได้จนกว่า HR จะอนุมัติ</p>` : `<h2>เข้าสู่ระบบ</h2>
+    <p class="muted">สมัครแล้วเข้าใช้งานได้ทันที (HR จะกำหนดสาขา/สิทธิ์ให้ภายหลัง)</p>` : `<h2>เข้าสู่ระบบ</h2>
     <form id="loginForm"><label class="f">อีเมลหรือเบอร์โทรศัพท์</label><input class="f-in" name="identifier" autocomplete="username" required>
     <label class="f">รหัสผ่าน / PIN</label><input class="f-in" name="password" type="password" autocomplete="current-password" required>
     <div class="row end"><button class="btn" type="submit">เข้าสู่ระบบ</button></div></form>
@@ -618,7 +618,7 @@ document.addEventListener('submit', async e => {
   if (!['loginForm','signupForm'].includes(e.target.id)) return; e.preventDefault();
   const f = e.target.elements;
   try {
-    if (e.target.id === 'signupForm') { await api('POST', '/api/signup', { full_name:f.full_name.value, nickname:f.nickname.value, email:f.email.value, password:f.password.value }); ui.signedUp = true; render(); return; }
+    if (e.target.id === 'signupForm') { await api('POST', '/api/signup', { full_name:f.full_name.value, nickname:f.nickname.value, email:f.email.value, password:f.password.value }); await Data.load(); ui.tab = 'home'; render(); toast('สมัครสำเร็จ — เข้าสู่ระบบแล้ว'); return; }
     await api('POST', '/api/login', { identifier:f.identifier.value, password:f.password.value }); await Data.load(); ui.tab = 'home'; render();
   } catch (err) { toast(err.message || String(err)); }
 });
