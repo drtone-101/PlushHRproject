@@ -86,7 +86,7 @@ video, canvas.prev { width:100%; border-radius:14px; background:#000; max-height
 const ENUM = {
   role: ['staff_sales','staff_backoffice','branch_manager','hr','ceo'],
   org_type: ['internal','external'],
-  employee_status: ['active','inactive'],
+  employee_status: ['active','inactive','pending'],
   roster_status: ['draft','published'],
   schedule_mode: ['fixed','flexible'],
   roster_entry_type: ['regular','special_work'],
@@ -216,7 +216,7 @@ const P = {
 };
 
 /* ---------- UI state ---------- */
-const ui = { user:null, booting:true, tab:'home', rosterWeek:null, rosterGroup:null, summaryMonth:null, summaryEmp:null, teamDate:null, statusDate:null, settingsTab:'employees' };
+const ui = { user:null, booting:true, authMode:'login', tab:'home', rosterWeek:null, rosterGroup:null, summaryMonth:null, summaryEmp:null, teamDate:null, statusDate:null, settingsTab:'employees' };
 const tabsFor = u => {
   const t = [['home','หน้าแรก'], ['myshifts','กะของฉัน'], ['team','ทีมวันนี้']];
   if (P.roster(u)) t.push(['roster','จัด Roster']);
@@ -241,12 +241,19 @@ function render() {
     <main>${body}</main>`;
 }
 function viewLogin() {
+  const su = ui.authMode === 'signup';
   return `<div class="topbar"><div class="brand">Plush Studios<small>HR Attendance</small></div></div>
-  <main><div class="card login"><h2>เข้าสู่ระบบ</h2>
-    <form id="loginForm"><label class="f">เบอร์โทรศัพท์</label><input class="f-in" name="phone" type="tel" inputmode="tel" autocomplete="username" required>
-    <label class="f">PIN</label><input class="f-in" name="pin" type="password" inputmode="numeric" autocomplete="current-password" required>
+  <main><div class="card login">${ui.signedUp ? `<h2>ส่งคำขอสมัครแล้ว</h2><p>กรุณารอ HR อนุมัติและกำหนดสาขา/สิทธิ์ให้ จากนั้นเข้าสู่ระบบด้วยอีเมลและรหัสผ่านที่ตั้งไว้</p><div class="row end"><button class="btn" data-act="authMode" data-m="login">กลับไปหน้าเข้าสู่ระบบ</button></div>` : su ? `<h2>สมัครสมาชิก</h2>
+    <form id="signupForm"><label class="f">ชื่อ-นามสกุล</label><input class="f-in" name="full_name" autocomplete="name" required>
+    <label class="f">ชื่อเล่น</label><input class="f-in" name="nickname" autocomplete="nickname">
+    <label class="f">อีเมล</label><input class="f-in" name="email" type="email" autocomplete="email" required>
+    <label class="f">รหัสผ่าน (อย่างน้อย 8 ตัวอักษร)</label><input class="f-in" name="password" type="password" minlength="8" autocomplete="new-password" required>
+    <div class="row end"><button class="btn ghost" type="button" data-act="authMode" data-m="login">ยกเลิก</button><button class="btn" type="submit">สมัครสมาชิก</button></div></form>
+    <p class="muted">หลังสมัคร บัญชีจะยังเข้าใช้งานไม่ได้จนกว่า HR จะอนุมัติ</p>` : `<h2>เข้าสู่ระบบ</h2>
+    <form id="loginForm"><label class="f">อีเมลหรือเบอร์โทรศัพท์</label><input class="f-in" name="identifier" autocomplete="username" required>
+    <label class="f">รหัสผ่าน / PIN</label><input class="f-in" name="password" type="password" autocomplete="current-password" required>
     <div class="row end"><button class="btn" type="submit">เข้าสู่ระบบ</button></div></form>
-    <p class="muted">ใช้เบอร์โทรที่ HR ลงทะเบียนไว้ และ PIN ที่ได้รับ หากลืม PIN ให้แจ้ง HR</p></div></main>`;
+    <p class="muted">ยังไม่มีบัญชี? <a href="#" data-act="authMode" data-m="signup">สมัครสมาชิกด้วยอีเมล</a> · ลืมรหัสผ่านให้แจ้ง HR</p>`}</div></main>`;
 }
 function stateBadge(d) { return `<span class="badge ${STATE_CLASS[d.state]}">${STATE_TH[d.state]}${d.late && ['working','late','incomplete'].includes(d.state) ? ` · สาย ${d.lateMin} นาที` : ''}</span>`; }
 
@@ -380,10 +387,12 @@ function viewSettings() {
   const body = { employees:setEmployees, branches:setBranches, shifts:setShifts, patterns:setPatterns, rules:setRules, system:setSystem }[t]();
   return `<div class="card"><h2>ตั้งค่า</h2><div class="tabs">${tabs.map(([k, l]) => `<button class="${k === t ? 'on' : ''}" data-act="setTab" data-t="${k}">${l}</button>`).join('')}</div>${body}</div>`;
 }
-const setEmployees = () => `<div class="row end" style="margin:0 0 8px"><button class="btn" data-act="editEmp" data-id="">+ เพิ่มพนักงาน</button></div>
+const setEmployees = () => { const pend = S.employee.filter(e => e.employee_status === 'pending'), list = [...pend, ...S.employee.filter(e => e.employee_status !== 'pending')];
+  return `${pend.length ? `<div class="banner">มีคำขอสมัครรออนุมัติ ${pend.length} คน — กด "อนุมัติ/แก้ไข" แล้วเลือก Role สาขา และเปลี่ยนสถานะเป็น "ใช้งาน"</div>` : ''}
+  <div class="row end" style="margin:0 0 8px"><button class="btn" data-act="editEmp" data-id="">+ เพิ่มพนักงาน</button></div>
   <div class="scroll"><table><tr><th>ชื่อ</th><th>Role</th><th>สาขา</th><th>กะ</th><th>สถานะ</th><th></th></tr>
-  ${S.employee.map(e => `<tr><td>${esc(empName(e))}<br><span class="muted">${esc(e.phone)} · ${e.org_type === 'external' ? 'ภายนอก' : 'ภายใน'}</span></td><td>${ROLE_TH[e.role]}</td><td>${esc(branchName(e.home_branch_id))}</td><td>${e.schedule_mode}</td>
-  <td><span class="badge ${e.employee_status === 'active' ? 'ok' : 'mute'}">${e.employee_status === 'active' ? 'ใช้งาน' : 'ปิดใช้งาน'}</span></td><td><button class="btn ghost small" data-act="editEmp" data-id="${e.employee_id}">แก้ไข</button></td></tr>`).join('')}</table></div>`;
+  ${list.map(e => `<tr><td>${esc(empName(e))}<br><span class="muted">${esc([e.email, e.phone].filter(Boolean).join(' · '))} · ${e.org_type === 'external' ? 'ภายนอก' : 'ภายใน'}</span></td><td>${ROLE_TH[e.role]}</td><td>${esc(branchName(e.home_branch_id))}</td><td>${e.schedule_mode}</td>
+  <td><span class="badge ${e.employee_status === 'active' ? 'ok' : e.employee_status === 'pending' ? 'warn' : 'mute'}">${e.employee_status === 'active' ? 'ใช้งาน' : e.employee_status === 'pending' ? 'รออนุมัติ' : 'ปิดใช้งาน'}</span></td><td><button class="btn ghost small" data-act="editEmp" data-id="${e.employee_id}">${e.employee_status === 'pending' ? 'อนุมัติ/แก้ไข' : 'แก้ไข'}</button></td></tr>`).join('')}</table></div>`; };
 const setBranches = () => `<div class="row end" style="margin:0 0 8px"><button class="btn" data-act="editBranch" data-id="">+ เพิ่มสาขา</button></div>
   <table><tr><th>สาขา</th><th>สถานะ</th><th></th></tr>${S.branch.map(b => `<tr><td>${esc(b.name_en)} · ${esc(b.name_th)}</td><td>${b.is_active ? 'ใช้งาน' : 'ปิด'}</td><td><button class="btn ghost small" data-act="editBranch" data-id="${b.branch_id}">แก้ไข</button></td></tr>`).join('')}</table>`;
 const setShifts = () => `<p class="muted">เวลากะตัวอย่างเท่านั้น — เวลากะจริงรอข้อมูลตาม OQ-8</p><div class="row end" style="margin:0 0 8px"><button class="btn" data-act="editShift" data-id="">+ เพิ่มกะ</button></div>
@@ -401,7 +410,7 @@ const setRules = () => `<p class="muted">กฎ penalty เป็นข้อม
   ${S.penalty_rule.map(r => `<tr><td>${RULE_TH[r.rule_type]}</td><td>${r.rule_type === 'late' ? `เกิน ${r.params.grace_minutes || 0} นาที` : '—'}</td><td>${money(r.params.amount)} ${r.params.unit === 'per_minute' ? 'บาท/นาที' : 'บาท/ครั้ง'}</td><td>${r.effective_from}</td><td>${esc(r.source_memo_ref || '')}</td><td><button class="btn ghost small danger" data-act="delRule" data-id="${r.rule_id}">ลบ</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">ยังไม่มีกฎ</td></tr>'}</table>`;
 function setSystem() {
   return `<h3>บัญชีของฉัน</h3><p class="muted">เวลาเข้า-ออกงานบันทึกจากเซิร์ฟเวอร์ (ไม่ใช้เวลาจากเครื่องพนักงาน) ข้อมูลทั้งหมดอยู่ในฐานข้อมูลกลาง ใช้ได้ทุกเครื่อง</p>
-  <div class="row"><button class="btn" data-act="changePin">เปลี่ยน PIN ของฉัน</button><button class="btn ghost" data-act="reload">โหลดข้อมูลล่าสุด</button></div>
+  <div class="row"><button class="btn" data-act="changePin">เปลี่ยนรหัสผ่านของฉัน</button><button class="btn ghost" data-act="reload">โหลดข้อมูลล่าสุด</button></div>
   <h3 class="sec">ตั้งค่าระบบ</h3><label class="f">ถือว่า "ลืม Clock out" เมื่อพ้นเวลาเลิกกะไปกี่นาที</label>
   <input class="f-in" style="max-width:200px" type="number" min="0" value="${cutoffMin()}" data-change="cutoffSet">`;
 }
@@ -428,17 +437,18 @@ function empForm(id) {
   const e = id ? getEmp(id) : { role:'staff_sales', org_type:'internal', employee_status:'active', schedule_mode:'fixed', home_branch_id:'b_ctw', start_date:ymd(now()) };
   formModal(id ? 'แก้ไขพนักงาน' : 'เพิ่มพนักงาน', [
     { name:'full_name', label:'ชื่อ-นามสกุล', value:e.full_name, required:true }, { name:'nickname', label:'ชื่อเล่น', value:e.nickname },
-    { name:'phone', label:'เบอร์โทร (ใช้เป็นชื่อผู้ใช้เข้าสู่ระบบ)', value:e.phone, type:'tel', required:true },
+    { name:'email', label:'อีเมล (ใช้เข้าสู่ระบบ)', value:e.email || '', type:'email' },
+    { name:'phone', label:'เบอร์โทร (ใช้เข้าสู่ระบบได้เช่นกัน — ต้องมีอีเมลหรือเบอร์อย่างน้อยหนึ่งอย่าง)', value:e.phone || '', type:'tel' },
     { name:'role', label:'Role', type:'select', value:e.role, options:ENUM.role.map(r => ({ v:r, l:ROLE_TH[r] })) },
     { name:'org_type', label:'สังกัด', type:'select', value:e.org_type, options:[{ v:'internal', l:'ภายใน' }, { v:'external', l:'ภายนอก (HR ที่จ้างดูแล)' }] },
     { name:'home_branch_id', label:'สาขาหลัก', type:'select', value:e.home_branch_id || '', options:brOpts(true) },
     { name:'start_date', label:'วันเริ่มงาน', type:'date', value:e.start_date },
     { name:'schedule_mode', label:'รูปแบบกะ (flexible = Later ยังไม่รองรับ)', type:'select', value:e.schedule_mode, options:ENUM.schedule_mode.map(x => ({ v:x, l:x })) },
-    { name:'employee_status', label:'สถานะ', type:'select', value:e.employee_status, options:[{ v:'active', l:'ใช้งาน' }, { v:'inactive', l:'ปิดใช้งาน' }] },
-    { name:'pin', label: id ? 'PIN ใหม่ 6–8 หลัก (เว้นว่าง = ไม่เปลี่ยน)' : 'PIN 6–8 หลัก', type:'password', required:!id }
+    { name:'employee_status', label:'สถานะ', type:'select', value:e.employee_status, options:[{ v:'active', l:'ใช้งาน' }, { v:'inactive', l:'ปิดใช้งาน' }, { v:'pending', l:'รออนุมัติ' }] },
+    { name:'pin', label: id ? 'รหัสผ่านใหม่ อย่างน้อย 8 ตัว (เว้นว่าง = ไม่เปลี่ยน)' : 'รหัสผ่านเริ่มต้น อย่างน้อย 8 ตัว', type:'password', required:!id }
   ], async v => {
     if (v.schedule_mode === 'flexible') throw new Error('schedule_mode = flexible ยังไม่รองรับ (Later)');
-    const o = { ...e, pin_hash:undefined, employee_id: id || uid('e_'), full_name:v.full_name.trim(), nickname:v.nickname.trim(), phone:v.phone.trim(), role:v.role, org_type:v.org_type, home_branch_id:v.home_branch_id || null, start_date:v.start_date, schedule_mode:v.schedule_mode, employee_status:v.employee_status };
+    const o = { ...e, pin_hash:undefined, employee_id: id || uid('e_'), full_name:v.full_name.trim(), nickname:v.nickname.trim(), email:v.email.trim(), phone:v.phone.trim(), role:v.role, org_type:v.org_type, home_branch_id:v.home_branch_id || null, start_date:v.start_date, schedule_mode:v.schedule_mode, employee_status:v.employee_status };
     if (v.pin) o.pin = v.pin;
     if (['branch_manager','staff_sales'].includes(o.role) && !o.home_branch_id) throw new Error('พนักงานขาย/ผู้จัดการต้องเลือกสาขาหลัก');
     await Data.save('employee', o);
@@ -534,10 +544,11 @@ function exportCsv() {
 
 /* ---------- Actions ---------- */
 const ACT = {
+  authMode: d => { ui.authMode = d.m; ui.signedUp = false; render(); },
   tab: d => { ui.tab = d.tab; ui.summaryEmp = null; render(); },
   logout: async () => { try { await api('POST', '/api/logout', {}); } catch (e) { /* ignore */ } ui.user = null; closeModal(); render(); },
   reload: async () => { await Data.load(); render(); toast('โหลดข้อมูลล่าสุดแล้ว'); },
-  changePin: () => formModal('เปลี่ยน PIN', [{ name:'old_pin', label:'PIN เดิม', type:'password', required:true }, { name:'new_pin', label:'PIN ใหม่ (ตัวเลข 6–8 หลัก)', type:'password', required:true }], v => api('POST', '/api/change-pin', v).then(() => toast('เปลี่ยน PIN แล้ว'))),
+  changePin: () => formModal('เปลี่ยนรหัสผ่าน', [{ name:'old_pin', label:'รหัสผ่านเดิม / PIN เดิม', type:'password', required:true }, { name:'new_pin', label:'รหัสผ่านใหม่ (อย่างน้อย 8 ตัวอักษร)', type:'password', required:true }], v => api('POST', '/api/change-pin', v).then(() => toast('เปลี่ยนรหัสผ่านแล้ว'))),
   closeModal: () => { capture = null; closeModal(); },
   clock: d => openClock(d.kind),
   flipCam: () => { facing = facing === 'user' ? 'environment' : 'user'; startCamera(); },
@@ -604,10 +615,12 @@ document.addEventListener('change', async e => {
   try { await CHG[el.dataset.change](el.dataset, el); } catch (err) { console.error(err); toast(err.message || String(err)); }
 });
 document.addEventListener('submit', async e => {
-  if (e.target.id !== 'loginForm') return; e.preventDefault();
+  if (!['loginForm','signupForm'].includes(e.target.id)) return; e.preventDefault();
   const f = e.target.elements;
-  try { await api('POST', '/api/login', { phone:f.phone.value, pin:f.pin.value }); await Data.load(); ui.tab = 'home'; render(); }
-  catch (err) { toast(err.message || String(err)); }
+  try {
+    if (e.target.id === 'signupForm') { await api('POST', '/api/signup', { full_name:f.full_name.value, nickname:f.nickname.value, email:f.email.value, password:f.password.value }); ui.signedUp = true; render(); return; }
+    await api('POST', '/api/login', { identifier:f.identifier.value, password:f.password.value }); await Data.load(); ui.tab = 'home'; render();
+  } catch (err) { toast(err.message || String(err)); }
 });
 
 /* ---------- Boot ---------- */

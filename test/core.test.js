@@ -47,9 +47,9 @@ const { createApp, hashPin } = require('../server/core');
   const w = await call('PUT', '/api/doc', { cookie: M1, body: { store: 'roster_entry', obj: { ...ro('s1', 'b1', 'draft'), roster_id: 's1_2026-12-18', work_date: '2026-12-18' } } });
   assert.strictEqual(w.status, 200, JSON.stringify(w.json));
   assert.strictEqual((await call('PUT', '/api/doc', { cookie: M1, body: { store: 'roster_entry', obj: { ...ro('s1', 'b2', 'draft'), roster_id: 's1_2026-12-19', work_date: '2026-12-19' } } })).status, 403, 'manager cannot assign into other branch');
-  assert.strictEqual((await call('PUT', '/api/doc', { cookie: HR, body: { store: 'employee', obj: { employee_id: 'n1', full_name: 'N', phone: '0811111111', role: 'staff_sales', org_type: 'internal', home_branch_id: 'b1', employee_status: 'active', schedule_mode: 'fixed', pin: '12' } } })).status, 400, 'short pin rejected');
-  assert.strictEqual((await call('PUT', '/api/doc', { cookie: HR, body: { store: 'employee', obj: { employee_id: 'n1', full_name: 'N', phone: '0811111111', role: 'staff_sales', org_type: 'internal', home_branch_id: 'b1', employee_status: 'active', schedule_mode: 'fixed', pin: '654321' } } })).status, 200);
-  assert(await login('0811111111', '654321') && typeof await login('0811111111', '654321') === 'string', 'new employee can log in');
+  assert.strictEqual((await call('PUT', '/api/doc', { cookie: HR, body: { store: 'employee', obj: { employee_id: 'n1', full_name: 'N', phone: '0811111111', role: 'staff_sales', org_type: 'internal', home_branch_id: 'b1', employee_status: 'active', schedule_mode: 'fixed', pin: '12' } } })).status, 400, 'short password rejected');
+  assert.strictEqual((await call('PUT', '/api/doc', { cookie: HR, body: { store: 'employee', obj: { employee_id: 'n1', full_name: 'N', phone: '0811111111', role: 'staff_sales', org_type: 'internal', home_branch_id: 'b1', employee_status: 'active', schedule_mode: 'fixed', pin: 'longpass99' } } })).status, 200);
+  assert(typeof await login('0811111111', 'longpass99') === 'string', 'new employee can log in');
   assert.strictEqual((await call('PUT', '/api/doc', { cookie: HR, body: { store: 'employee', obj: { employee_id: 'hr', full_name: 'HR', phone: '0800000001', role: 'staff_sales', org_type: 'internal', employee_status: 'active', schedule_mode: 'fixed', home_branch_id: 'b1' } } })).status, 400, 'cannot demote self');
   // clock
   assert.strictEqual((await call('POST', '/api/clock', { cookie: M1, body: { kind: 'in', photo: jpeg } })).status, 400, 'no shift -> cannot clock in');
@@ -73,7 +73,25 @@ const { createApp, hashPin } = require('../server/core');
   // purge needs secret
   assert.strictEqual((await call('GET', '/api/purge')).status, 401);
   // change pin
-  assert.strictEqual((await call('POST', '/api/change-pin', { cookie: S1, body: { old_pin: '123456', new_pin: '999999' } })).status, 200);
-  assert(typeof await login('0800000004', '999999') === 'string');
+  assert.strictEqual((await call('POST', '/api/change-pin', { cookie: S1, body: { old_pin: '123456', new_pin: 'newpass1234' } })).status, 200);
+  assert(typeof await login('0800000004', 'newpass1234') === 'string');
+  assert.strictEqual((await call('POST', '/api/change-pin', { cookie: S1, body: { old_pin: 'newpass1234', new_pin: 'short' } })).status, 400, 'weak new password rejected');
+  // email sign-up -> pending -> HR approval
+  const su = (b, ip) => call('POST', '/api/signup', { body: b, ip: ip || '5.5.5.5' });
+  assert.strictEqual((await su({ full_name: 'Nok', email: 'bad', password: 'password123' })).status, 400, 'invalid email');
+  assert.strictEqual((await su({ full_name: 'Nok', email: 'nok@example.com', password: 'short' })).status, 400, 'short password');
+  assert.strictEqual((await su({ full_name: 'Nok', email: 'Nok@Example.com', password: 'password123' })).status, 200, 'signup ok');
+  assert.strictEqual((await su({ full_name: 'Nok2', email: 'nok@example.com', password: 'password123' })).status, 400, 'duplicate email');
+  const pend = await call('POST', '/api/login', { body: { identifier: 'NOK@example.com', password: 'password123' } });
+  assert.strictEqual(pend.status, 403, 'pending cannot log in'); assert(/อนุมัติ/.test(pend.json.error));
+  const hrData = (await call('GET', '/api/data', { cookie: HR })).json; const nok = hrData.employee.find(e => e.email === 'nok@example.com');
+  assert(nok && nok.employee_status === 'pending' && !('pin_hash' in nok), 'HR sees pending signup');
+  assert(!(await call('GET', '/api/data', { cookie: S1 })).json.employee.some(e => e.email), 'staff cannot see emails or pending accounts');
+  assert.strictEqual((await call('PUT', '/api/doc', { cookie: HR, body: { store: 'employee', obj: { ...nok, employee_status: 'active', role: 'staff_sales', home_branch_id: 'b1' } } })).status, 200, 'HR approves');
+  const okc = await call('POST', '/api/login', { body: { identifier: 'nok@example.com', password: 'password123' } }); assert.strictEqual(okc.status, 200, 'approved user logs in with email');
+  assert.strictEqual((await call('GET', '/api/data', { cookie: okc.headers['Set-Cookie'].split(';')[0] })).status, 200);
+  assert.strictEqual((await su({ full_name: 'X', email: 'x1@example.com', password: 'password123' }, '6.6.6.6')).status, 200);
+  for (let i = 2; i <= 5; i++) await su({ full_name: 'X', email: `x${i}@example.com`, password: 'password123' }, '6.6.6.6');
+  assert.strictEqual((await su({ full_name: 'X', email: 'x9@example.com', password: 'password123' }, '6.6.6.6')).status, 429, 'signup rate limited per IP');
   console.log('all tests passed');
 })().catch(e => { console.error(e); process.exit(1); });

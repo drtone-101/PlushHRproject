@@ -29,7 +29,10 @@ function verifyPin(pin, stored) {
   const h = crypto.scryptSync(String(pin), Buffer.from(salt, 'hex'), 32), want = Buffer.from(hash, 'hex');
   return h.length === want.length && crypto.timingSafeEqual(h, want);
 }
-const validPin = p => /^\d{6,8}$/.test(String(p || ''));
+const validSecret = p => typeof p === 'string' && p.length >= 8 && p.length <= 72;
+const normEmail = e => String(e || '').trim().toLowerCase();
+const validEmail = e => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) && e.length <= 120;
+const MAX_PENDING = 50, SIGNUP_LIMIT = 5;
 
 function createApp({ query, secret, now = () => new Date() }) {
   if (!secret || secret.length < 32) throw new Error('SESSION_SECRET must be at least 32 characters');
@@ -52,7 +55,7 @@ function createApp({ query, secret, now = () => new Date() }) {
     const t = readToken(cookieOf(req.headers || {}, 'hra_session')); if (!t) return null;
     const e = await getDoc('employee', t.id); return e && e.employee_status === 'active' ? e : null;
   }
-  const publicEmp = (e, viewer) => { const { pin_hash, ...rest } = e; if (viewer.role !== 'hr' && viewer.employee_id !== e.employee_id) delete rest.phone; return rest; };
+  const publicEmp = (e, viewer) => { const { pin_hash, ...rest } = e; if (viewer.role !== 'hr' && viewer.employee_id !== e.employee_id) { delete rest.phone; delete rest.email; } return rest; };
   const sameGroupEmp = (viewer, e) => e && viewer.home_branch_id && e.home_branch_id === viewer.home_branch_id;
 
   /* ---- Login throttle ---- */
@@ -66,13 +69,33 @@ function createApp({ query, secret, now = () => new Date() }) {
 
   /* ---- Handlers ---- */
   async function login(req) {
-    const phone = digits(req.body?.phone), pin = String(req.body?.pin || '');
-    const keys = [['p:' + phone, LIMITS.phone], ['i:' + (req.ip || 'unknown'), LIMITS.ip]];
+    const ident = String(req.body?.identifier ?? req.body?.phone ?? '').trim(), pin = String(req.body?.password ?? req.body?.pin ?? '');
+    const isEmail = ident.includes('@'), email = normEmail(ident), phone = digits(ident), idKey = isEmail ? email : phone;
+    const keys = [['p:' + idKey, LIMITS.phone], ['i:' + (req.ip || 'unknown'), LIMITS.ip]];
     if (await blocked(keys)) throw new HttpError(429, 'ลองผิดหลายครั้งเกินไป กรุณารอ 15 นาทีแล้วลองใหม่');
-    const emp = phone ? (await allDocs('employee')).find(e => digits(e.phone) === phone && e.employee_status === 'active') : null;
-    if (!emp || !verifyPin(pin, emp.pin_hash)) { if (!emp) crypto.scryptSync(pin, 'x'.repeat(16), 32); await fail(keys); throw new HttpError(401, 'เบอร์โทรหรือ PIN ไม่ถูกต้อง'); }
-    await query('delete from login_attempts where key=$1', ['p:' + phone]);
+    const emp = idKey ? (await allDocs('employee')).find(e => (isEmail ? normEmail(e.email) === email : (e.phone && digits(e.phone) === phone))) : null;
+    if (!emp || !verifyPin(pin, emp.pin_hash)) { if (!emp) crypto.scryptSync(pin, 'x'.repeat(16), 32); await fail(keys); throw new HttpError(401, 'อีเมล/เบอร์โทร หรือรหัสผ่านไม่ถูกต้อง'); }
+    if (emp.employee_status === 'pending') throw new HttpError(403, 'บัญชีของคุณรอ HR อนุมัติ กรุณาติดต่อ HR');
+    if (emp.employee_status !== 'active') throw new HttpError(403, 'บัญชีนี้ถูกปิดใช้งาน กรุณาติดต่อ HR');
+    await query('delete from login_attempts where key=$1', ['p:' + idKey]);
     return { status: 200, headers: { 'Set-Cookie': setCookie(makeToken(emp.employee_id), SESSION_HOURS * 3600) }, json: { user: publicEmp(emp, emp), now: now().toISOString() } };
+  }
+
+  /* Self sign-up: creates a PENDING account with no access until HR approves it (assigns role/branch). */
+  async function signup(req) {
+    const b = req.body || {}, email = normEmail(b.email), name = String(b.full_name || '').trim().slice(0, 100), password = String(b.password || '');
+    const keys = [['s:' + (req.ip || 'unknown'), SIGNUP_LIMIT]];
+    if (await blocked(keys)) throw new HttpError(429, 'สมัครบ่อยเกินไป กรุณารอ 15 นาทีแล้วลองใหม่');
+    if (!name) throw bad('กรุณากรอกชื่อ-นามสกุล');
+    if (!validEmail(email)) throw bad('อีเมลไม่ถูกต้อง');
+    if (!validSecret(password)) throw bad('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร');
+    const emps = await allDocs('employee');
+    if (emps.some(e => normEmail(e.email) === email)) throw bad('อีเมลนี้ถูกใช้แล้ว ลองเข้าสู่ระบบ หรือติดต่อ HR');
+    if (emps.filter(e => e.employee_status === 'pending').length >= MAX_PENDING) throw new HttpError(503, 'มีคำขอสมัครค้างอยู่มากเกินไป กรุณาติดต่อ HR');
+    await fail(keys);
+    const id = 'e_' + crypto.randomBytes(8).toString('hex');
+    await putDoc('employee', id, { employee_id: id, full_name: name, nickname: String(b.nickname || '').trim().slice(0, 50), email, phone: null, role: 'staff_sales', org_type: 'internal', home_branch_id: null, start_date: null, employee_status: 'pending', schedule_mode: 'fixed', pin_hash: hashPin(password), signed_up_at: now().toISOString() });
+    return { status: 200, json: { ok: true, message: 'ส่งคำขอสมัครแล้ว กรุณารอ HR อนุมัติและกำหนดสาขา/สิทธิ์ให้' } };
   }
 
   async function data(u) {
@@ -105,18 +128,23 @@ function createApp({ query, secret, now = () => new Date() }) {
     if (store === 'employee') {
       if (!ROLES.includes(obj.role)) throw bad('Role ไม่ถูกต้อง');
       if (!['internal', 'external'].includes(obj.org_type)) throw bad('สังกัดไม่ถูกต้อง');
-      if (!['active', 'inactive'].includes(obj.employee_status)) throw bad('สถานะไม่ถูกต้อง');
+      if (!['active', 'inactive', 'pending'].includes(obj.employee_status)) throw bad('สถานะไม่ถูกต้อง');
       if (!['fixed', 'flexible'].includes(obj.schedule_mode)) throw bad('รูปแบบกะไม่ถูกต้อง');
       if (obj.schedule_mode === 'flexible') throw bad('schedule_mode = flexible ยังไม่รองรับ');
       if (!str(obj.full_name)?.trim()) throw bad('ต้องมีชื่อ');
-      const ph = digits(obj.phone); if (ph.length < 9) throw bad('เบอร์โทรไม่ถูกต้อง (ใช้เป็นชื่อผู้ใช้เข้าสู่ระบบ)');
-      if ((await allDocs('employee')).some(e => e.employee_id !== key && digits(e.phone) === ph)) throw bad('เบอร์โทรนี้มีผู้ใช้แล้ว');
+      const ph = digits(obj.phone), em = normEmail(obj.email);
+      if (!ph && !em) throw bad('ต้องมีอีเมลหรือเบอร์โทรอย่างน้อยหนึ่งอย่าง (ใช้เป็นชื่อผู้ใช้เข้าสู่ระบบ)');
+      if (ph && ph.length < 9) throw bad('เบอร์โทรไม่ถูกต้อง');
+      if (em && !validEmail(em)) throw bad('อีเมลไม่ถูกต้อง');
+      const others = (await allDocs('employee')).filter(e => e.employee_id !== key);
+      if (ph && others.some(e => e.phone && digits(e.phone) === ph)) throw bad('เบอร์โทรนี้มีผู้ใช้แล้ว');
+      if (em && others.some(e => normEmail(e.email) === em)) throw bad('อีเมลนี้มีผู้ใช้แล้ว');
       if (['branch_manager', 'staff_sales'].includes(obj.role) && !obj.home_branch_id) throw bad('พนักงานขาย/ผู้จัดการต้องเลือกสาขาหลัก');
       if (key === u.employee_id && (obj.role !== u.role || obj.employee_status !== 'active')) throw bad('ไม่สามารถเปลี่ยน Role หรือปิดใช้งานบัญชีของตัวเอง');
       let pin_hash = existing?.pin_hash;
-      if (obj.pin) { if (!validPin(obj.pin)) throw bad('PIN ต้องเป็นตัวเลข 6–8 หลัก'); pin_hash = hashPin(obj.pin); }
-      if (!pin_hash) throw bad('ต้องตั้ง PIN');
-      return { employee_id: key, full_name: str(obj.full_name).trim(), nickname: str(obj.nickname, 50) || '', phone: ph, role: obj.role, org_type: obj.org_type, home_branch_id: obj.home_branch_id || null, start_date: isDate(obj.start_date) ? obj.start_date : null, employee_status: obj.employee_status, schedule_mode: obj.schedule_mode, pin_hash };
+      if (obj.pin) { if (!validSecret(obj.pin)) throw bad('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร'); pin_hash = hashPin(obj.pin); }
+      if (!pin_hash) throw bad('ต้องตั้งรหัสผ่าน');
+      return { employee_id: key, full_name: str(obj.full_name).trim(), nickname: str(obj.nickname, 50) || '', email: em || null, phone: ph || null, role: obj.role, org_type: obj.org_type, home_branch_id: obj.home_branch_id || null, start_date: isDate(obj.start_date) ? obj.start_date : null, employee_status: obj.employee_status, schedule_mode: obj.schedule_mode, pin_hash, ...(existing?.signed_up_at ? { signed_up_at: existing.signed_up_at } : {}) };
     }
     if (store === 'roster_entry') {
       if (!isDate(obj.work_date) || !(await getDoc('employee', obj.employee_id))) throw bad('ข้อมูล roster ไม่ถูกต้อง');
@@ -203,8 +231,8 @@ function createApp({ query, secret, now = () => new Date() }) {
 
   async function changePin(req, u) {
     const { old_pin, new_pin } = req.body || {};
-    if (!verifyPin(old_pin, u.pin_hash)) throw new HttpError(401, 'PIN เดิมไม่ถูกต้อง');
-    if (!validPin(new_pin)) throw bad('PIN ใหม่ต้องเป็นตัวเลข 6–8 หลัก');
+    if (!verifyPin(old_pin, u.pin_hash)) throw new HttpError(401, 'รหัสผ่านเดิมไม่ถูกต้อง');
+    if (!validSecret(new_pin)) throw bad('รหัสผ่านใหม่ต้องมีอย่างน้อย 8 ตัวอักษร');
     await putDoc('employee', u.employee_id, { ...u, pin_hash: hashPin(new_pin) });
     return { status: 200, json: { ok: true } };
   }
@@ -232,6 +260,7 @@ function createApp({ query, secret, now = () => new Date() }) {
         return await purge();
       }
       if (route === 'POST /api/login') return await login(req);
+      if (route === 'POST /api/signup') return await signup(req);
       if (route === 'POST /api/logout') return { status: 200, headers: { 'Set-Cookie': setCookie('', 0) }, json: { ok: true } };
       const u = await currentUser(req); if (!u) throw new HttpError(401, 'กรุณาเข้าสู่ระบบ');
       switch (route) {
