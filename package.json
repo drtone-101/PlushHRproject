@@ -1,0 +1,10 @@
+{
+  "name": "plush-hr-attendance",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Plush Studios HR Attendance (static frontend + Vercel serverless API + Neon Postgres)",
+  "engines": { "node": "22.x" },
+  "scripts": { "test": "node test/core.test.js" },
+  "dependencies": { "@neondatabase/serverless": "^1.0.0" },
+  "devDependencies": { "@electric-sql/pglite": "^0.3.0" }
+}

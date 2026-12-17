@@ -124,41 +124,26 @@ const fmtDateTime = d => d.toLocaleString('th-TH', { dateStyle:'medium', timeSty
 const money = n => Number(n).toLocaleString('th-TH', { maximumFractionDigits:2 });
 const monthDays = m => { const [y,mo] = m.split('-').map(Number); const n = new Date(y, mo, 0).getDate(); return Array.from({length:n}, (_,i) => `${m}-${pad(i+1)}`); };
 const toast = msg => { const t = $('#toast'); t.innerHTML = `<div class="toast">${esc(msg)}</div>`; clearTimeout(toast.t); toast.t = setTimeout(() => t.innerHTML = '', 3500); };
-async function hashPin(pin) {
-  if (window.crypto && crypto.subtle) {
-    const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('hra:' + pin));
-    return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2,'0')).join('');
-  }
-  let h = 2166136261; for (const c of 'hra:' + pin) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return 'f' + (h >>> 0).toString(16);
+
+/* ---------- API module (Vercel serverless + Neon Postgres) ---------- */
+const STORES = ['branch','employee','shift_template','weekly_pattern','roster_entry','attendance_record','penalty_rule','settings'];
+const KEYS = { branch:'branch_id', employee:'employee_id', shift_template:'shift_id', weekly_pattern:'pattern_id', roster_entry:'roster_id', attendance_record:'attendance_id', penalty_rule:'rule_id', settings:'key' };
+async function api(method, path, body) {
+  const r = await fetch(path, { method, credentials:'same-origin', headers:{ 'X-Requested-With':'hra', ...(body ? { 'Content-Type':'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  if (path.startsWith('/api/photo') && r.ok) return r.blob();
+  let j = null; try { j = await r.json(); } catch (e) { /* non-JSON */ }
+  if (r.status === 401 && ui.user && path !== '/api/login') { ui.user = null; closeModal(); render(); throw new Error('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่'); }
+  if (!r.ok) throw new Error((j && j.error) || 'เกิดข้อผิดพลาด (' + r.status + ')');
+  return j;
 }
+const syncClock = iso => { if (iso) clockOffset = new Date(iso).getTime() - Date.now(); }; // server time is the source of truth (NFR-09)
 
-/* ---------- DB module (IndexedDB) — swap for an API later ---------- */
-const STORES = ['branch','employee','shift_template','weekly_pattern','roster_entry','attendance_record','penalty_rule','settings','photo'];
-const KEYS = { branch:'branch_id', employee:'employee_id', shift_template:'shift_id', weekly_pattern:'pattern_id', roster_entry:'roster_id', attendance_record:'attendance_id', penalty_rule:'rule_id', settings:'key', photo:'photo_id' };
-const rq = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-const DB = {
-  db: null,
-  open() { return new Promise((res, rej) => {
-    const r = indexedDB.open('hr-attendance', 1);
-    r.onupgradeneeded = () => { for (const s of STORES) r.result.createObjectStore(s, { keyPath: KEYS[s] }); };
-    r.onsuccess = () => { this.db = r.result; res(); };
-    r.onerror = () => rej(r.error);
-  }); },
-  os(s, mode) { return this.db.transaction(s, mode).objectStore(s); },
-  all(s) { return rq(this.os(s, 'readonly').getAll()); },
-  get(s, k) { return rq(this.os(s, 'readonly').get(k)); },
-  put(s, v) { return rq(this.os(s, 'readwrite').put(v)); },
-  del(s, k) { return rq(this.os(s, 'readwrite').delete(k)); },
-  clear(s) { return rq(this.os(s, 'readwrite').clear()); }
-};
-
-/* ---------- Data layer (cache + write-through) ---------- */
+/* ---------- Data layer (cache + write-through to API) ---------- */
 const S = {}; STORES.forEach(s => S[s] = []);
 const Data = {
-  async load() { for (const s of STORES) if (s !== 'photo') S[s] = await DB.all(s); },
-  async save(store, obj) { await DB.put(store, obj); const k = KEYS[store]; const i = S[store].findIndex(x => x[k] === obj[k]); if (i >= 0) S[store][i] = obj; else S[store].push(obj); return obj; },
-  async remove(store, key) { await DB.del(store, key); const k = KEYS[store]; S[store] = S[store].filter(x => x[k] !== key); },
-  async wipe() { for (const s of STORES) { await DB.clear(s); S[s] = []; } }
+  async load() { const d = await api('GET', '/api/data'); for (const s of STORES) S[s] = d[s] || []; ui.user = d.user; syncClock(d.now); },
+  async save(store, obj) { const r = await api('PUT', '/api/doc', { store, obj }); const o = r.obj, k = KEYS[store]; const i = S[store].findIndex(x => x[k] === o[k]); if (i >= 0) S[store][i] = o; else S[store].push(o); return o; },
+  async remove(store, key) { await api('DELETE', '/api/doc?store=' + encodeURIComponent(store) + '&key=' + encodeURIComponent(key)); const k = KEYS[store]; S[store] = S[store].filter(x => x[k] !== key); }
 };
 const setting = (key, def) => { const r = S.settings.find(x => x.key === key); return r ? r.value : def; };
 const getEmp = id => S.employee.find(e => e.employee_id === id);
@@ -167,55 +152,6 @@ const getBranch = id => S.branch.find(b => b.branch_id === id);
 const branchName = id => id ? (getBranch(id)?.name_en || id) : 'หลังบ้าน';
 const empName = e => e ? (e.nickname ? `${e.full_name} (${e.nickname})` : e.full_name) : '—';
 const shiftLabel = s => s ? `${s.name} ${s.start_time}–${s.end_time}` : '—';
-
-/* ---------- Seed (DEMO data; real values pending OQ-6/7/8) ---------- */
-async function seedDemo() {
-  await Data.wipe();
-  const pin = await hashPin('1234');
-  const B = [['b_ctw','เซ็นทรัลเวิลด์','Central World'],['b_siam','สยามเซ็นเตอร์','Siam Center'],['b_fi','แฟชั่นไอส์แลนด์','Fashion Island']];
-  for (const [id, th, en] of B) await Data.save('branch', { branch_id:id, name_th:th, name_en:en, is_active:true });
-  const SH = [['s_am','เช้า','10:00','19:00'],['s_pm','บ่าย','13:00','22:00'],['s_office','ออฟฟิศ','09:00','18:00']];
-  for (const [id, n, a, b] of SH) await Data.save('shift_template', { shift_id:id, name:n, start_time:a, end_time:b, crosses_midnight:false });
-  const emps = [];
-  const E = (id, name, nick, role, org, br, mode) => emps.push({ employee_id:id, full_name:name, nickname:nick, phone:'080000' + String(emps.length+1).padStart(4,'0'), role, org_type:org, home_branch_id:br, start_date:'2025-01-01', employee_status:'active', schedule_mode:mode || 'fixed', pin_hash:pin });
-  const sales = [['มินท์','b_ctw'],['ฟ้า','b_ctw'],['ปอ','b_siam'],['เมย์','b_siam'],['นุ่น','b_fi'],['บิ๊ก','b_fi']];
-  sales.forEach(([n, b], i) => E('e_s' + (i+1), n + ' (ตัวอย่าง)', n, 'staff_sales', 'internal', b));
-  [['b_ctw','ต้น'],['b_siam','แพร'],['b_fi','โอม']].forEach(([b, n], i) => E('e_m' + (i+1), n + ' (ผู้จัดการ ตัวอย่าง)', n, 'branch_manager', 'internal', b));
-  ['แบงค์','จูน','เจน','กอล์ฟ','ไอซ์'].forEach((n, i) => E('e_b' + (i+1), n + ' (หลังบ้าน ตัวอย่าง)', n, 'staff_backoffice', 'internal', null));
-  E('e_hr1', 'HR ภายใน (ตัวอย่าง)', 'HR', 'hr', 'internal', null);
-  E('e_hr2', 'HR ภายนอก (ตัวอย่าง)', 'HR-EXT', 'hr', 'external', null);
-  E('e_ceo', 'CEO (ตัวอย่าง)', 'CEO', 'ceo', 'internal', null);
-  for (const e of emps) await Data.save('employee', e);
-  // weekly pattern for back office: Mon–Fri office, Sat–Sun off
-  for (const e of emps.filter(x => x.role === 'staff_backoffice')) for (let w = 1; w <= 7; w++)
-    await Data.save('weekly_pattern', { pattern_id:`${e.employee_id}_${w}`, employee_id:e.employee_id, weekday:w, shift_id: w <= 5 ? 's_office' : null, valid_from:'2000-01-01', valid_to:null });
-  // roster: today-21 .. today+14 (published)
-  const today = ymd(now()), stamp = new Date().toISOString();
-  const rnd = (a, b) => { let h = 0; for (const c of a + '|' + b) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 10; };
-  for (let off = -21; off <= 14; off++) {
-    const date = addDays(today, off), wd = weekdayNo(date);
-    for (const e of emps) {
-      let shift = null, dayOff = false;
-      if (e.role === 'staff_sales') { const i = Number(e.employee_id.slice(3)); if (wd === ((i * 2) % 7) + 1) dayOff = true; else shift = ((wd + i) % 2) ? 's_am' : 's_pm'; }
-      else if (e.role === 'branch_manager') { if (wd === 7) dayOff = true; else shift = 's_am'; }
-      else if (e.role === 'staff_backoffice') { const p = S.weekly_pattern.find(x => x.employee_id === e.employee_id && x.weekday === wd); if (p && p.shift_id) shift = p.shift_id; else dayOff = true; }
-      else continue;
-      const ro = { roster_id:`${e.employee_id}_${date}`, employee_id:e.employee_id, branch_id:e.home_branch_id, work_date:date, shift_id:shift, is_day_off:dayOff, entry_type:'regular', event_name:null, roster_status:'published', published_at:stamp, published_by:'e_hr1', updated_at:stamp };
-      await Data.save('roster_entry', ro);
-      // demo attendance for past days (photos not available for demo data)
-      if (off < 0 && shift) {
-        const r = rnd(e.employee_id, date); if (r === 0) continue;
-        const sh = getShift(shift), st = atTime(date, sh.start_time), en = atTime(date, sh.end_time);
-        const lateMin = r <= 2 ? 6 + r * 7 : 0;
-        const cin = new Date(st.getTime() + (lateMin ? lateMin : -5) * 60000), cout = new Date(en.getTime() + 4 * 60000);
-        await Data.save('attendance_record', { attendance_id:uid('att'), employee_id:e.employee_id, roster_id:ro.roster_id, work_date:date, clock_in_at:cin.toISOString(), clock_in_photo_ref:null, clock_out_at:cout.toISOString(), clock_out_photo_ref:null, attendance_status: lateMin ? 'late' : 'on_time', late_minutes:lateMin, photo_deleted_at:null, demo:true });
-      }
-    }
-  }
-  await Data.save('settings', { key:'incomplete_cutoff_minutes', value:240 });
-  await Data.save('settings', { key:'clock_offset_ms', value:0 });
-  clockOffset = 0;
-}
 
 /* ---------- Rules & derivations (PRD §10) ---------- */
 const cutoffMin = () => Number(setting('incomplete_cutoff_minutes', 240));
@@ -277,26 +213,6 @@ function monthSummary(month) {
   }
   return rows;
 }
-/* Persist derived fields on the record (Data Model contract) */
-async function persistDerived(rec) {
-  const d = dayInfo(rec.employee_id, rec.work_date);
-  rec.attendance_status = d.rec === rec ? (d.state === 'working' ? (d.late ? 'late' : 'on_time') : (d.state === 'none' ? 'on_time' : d.state)) : rec.attendance_status;
-  rec.late_minutes = d.late ? d.lateMin : 0;
-  await Data.save('attendance_record', rec);
-}
-/* BR-16: delete photos older than 3 months */
-async function purgeOldPhotos() {
-  const cut = now(); cut.setMonth(cut.getMonth() - 3);
-  for (const rec of S.attendance_record) {
-    let ch = false;
-    for (const k of ['clock_in', 'clock_out']) {
-      const ref = rec[k + '_photo_ref'];
-      if (ref && rec[k + '_at'] && new Date(rec[k + '_at']) < cut) { await DB.del('photo', ref); rec[k + '_photo_ref'] = null; rec.photo_deleted_at = new Date().toISOString(); ch = true; }
-    }
-    if (ch) await Data.save('attendance_record', rec);
-  }
-}
-
 /* ---------- Permissions (BR-07/08/13/18) ---------- */
 const P = {
   roster: u => ['branch_manager','hr'].includes(u.role),
@@ -308,8 +224,7 @@ const P = {
 };
 
 /* ---------- UI state ---------- */
-const FAKECAM = ['localhost','127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('fakecam'); // dev-only, localhost only
-const ui = { user:null, tab:'home', rosterWeek:null, rosterGroup:null, summaryMonth:null, summaryEmp:null, teamDate:null, statusDate:null, settingsTab:'employees' };
+const ui = { user:null, booting:true, tab:'home', rosterWeek:null, rosterGroup:null, summaryMonth:null, summaryEmp:null, teamDate:null, statusDate:null, settingsTab:'employees' };
 const tabsFor = u => {
   const t = [['home','หน้าแรก'], ['myshifts','กะของฉัน'], ['team','ทีมวันนี้']];
   if (P.roster(u)) t.push(['roster','จัด Roster']);
@@ -322,24 +237,24 @@ const tabsFor = u => {
 /* ---------- Views ---------- */
 function render() {
   const app = $('#app');
+  if (ui.booting) { app.innerHTML = '<main><div class="card">กำลังโหลด…</div></main>'; return; }
   if (!ui.user) { app.innerHTML = viewLogin(); return; }
   const u = ui.user, tabs = tabsFor(u);
   if (!tabs.find(t => t[0] === ui.tab)) ui.tab = 'home';
   const body = { home:viewHome, myshifts:viewMyShifts, team:viewTeam, roster:viewRoster, status:viewStatus, summary:viewSummary, settings:viewSettings }[ui.tab]();
   app.innerHTML = `
-    <div class="topbar"><div class="brand">Plush Studios<small>HR Attendance · ต้นแบบ Phase 1 (ข้อมูลอยู่ในเบราว์เซอร์นี้)</small></div>
+    <div class="topbar"><div class="brand">Plush Studios<small>HR Attendance · Phase 1</small></div>
       <div class="who">${esc(empName(u))}<br><span style="opacity:.85">${ROLE_TH[u.role]}${u.org_type === 'external' ? ' · ภายนอก' : ''}</span> · <a href="#" data-act="logout" style="color:#fff">ออก</a></div></div>
     <div class="nav">${tabs.map(([k, l]) => `<button class="${k === ui.tab ? 'on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
     <main>${body}</main>`;
 }
 function viewLogin() {
-  const groups = ENUM.role.map(r => `<optgroup label="${ROLE_TH[r]}">${S.employee.filter(e => e.role === r && e.employee_status === 'active').map(e => `<option value="${e.employee_id}">${esc(empName(e))}</option>`).join('')}</optgroup>`).join('');
   return `<div class="topbar"><div class="brand">Plush Studios<small>HR Attendance</small></div></div>
   <main><div class="card login"><h2>เข้าสู่ระบบ</h2>
-    <form id="loginForm"><label class="f">ผู้ใช้</label><select class="f-in" name="emp">${groups}</select>
-    <label class="f">PIN</label><input class="f-in" name="pin" type="password" inputmode="numeric" autocomplete="off" required>
+    <form id="loginForm"><label class="f">เบอร์โทรศัพท์</label><input class="f-in" name="phone" type="tel" inputmode="tel" autocomplete="username" required>
+    <label class="f">PIN</label><input class="f-in" name="pin" type="password" inputmode="numeric" autocomplete="current-password" required>
     <div class="row end"><button class="btn" type="submit">เข้าสู่ระบบ</button></div></form>
-    <p class="muted">โหมดทดลอง: ข้อมูลตัวอย่างทั้งหมด PIN ตัวอย่างคือ 1234 (ระบบล็อกอินจริงรออนุมัติ backend — OQ-1/OQ-4)</p></div></main>`;
+    <p class="muted">ใช้เบอร์โทรที่ HR ลงทะเบียนไว้ และ PIN ที่ได้รับ หากลืม PIN ให้แจ้ง HR</p></div></main>`;
 }
 function stateBadge(d) { return `<span class="badge ${STATE_CLASS[d.state]}">${STATE_TH[d.state]}${d.late && ['working','late','incomplete'].includes(d.state) ? ` · สาย ${d.lateMin} นาที` : ''}</span>`; }
 
@@ -493,16 +408,10 @@ const setRules = () => `<p class="muted">กฎ penalty เป็นข้อม
   <table><tr><th>ประเภท</th><th>เงื่อนไข</th><th>หัก</th><th>เริ่มใช้</th><th>อ้างอิง memo</th><th></th></tr>
   ${S.penalty_rule.map(r => `<tr><td>${RULE_TH[r.rule_type]}</td><td>${r.rule_type === 'late' ? `เกิน ${r.params.grace_minutes || 0} นาที` : '—'}</td><td>${money(r.params.amount)} ${r.params.unit === 'per_minute' ? 'บาท/นาที' : 'บาท/ครั้ง'}</td><td>${r.effective_from}</td><td>${esc(r.source_memo_ref || '')}</td><td><button class="btn ghost small danger" data-act="delRule" data-id="${r.rule_id}">ลบ</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">ยังไม่มีกฎ</td></tr>'}</table>`;
 function setSystem() {
-  const off = clockOffset ? now() : null;
-  return `<h3>สำรอง/คืนข้อมูล</h3><p class="muted">ข้อมูลอยู่ในเบราว์เซอร์เครื่องนี้เท่านั้น (ไม่ซิงก์ข้ามเครื่อง) ล้างเบราว์เซอร์แล้วข้อมูลหาย — Export สำรองเป็นประจำ</p>
-  <div class="row"><button class="btn" data-act="exportJson" data-photos="0">Export JSON</button><button class="btn ghost" data-act="exportJson" data-photos="1">Export JSON (รวมรูป)</button>
-  <label class="btn ghost" style="cursor:pointer">Import JSON<input type="file" accept="application/json" data-change="importJson" hidden></label></div>
-  <h3 class="sec">ตั้งค่าระบบ</h3><label class="f">ถือว่า "ลืม Clock out" เมื่อพ้นเวลาเลิกกะไปกี่นาที (ตัวอย่าง [ASSUMPTION])</label>
-  <input class="f-in" style="max-width:200px" type="number" min="0" value="${cutoffMin()}" data-change="cutoffSet">
-  <h3 class="sec">เครื่องมือทดสอบ (ต้นแบบเท่านั้น)</h3><span class="dev">PRD NFR-09: Phase 1 ใช้เวลาจากอุปกรณ์</span>
-  <label class="f">จำลองเวลาปัจจุบัน ${off ? `(ตอนนี้: ${fmtDateTime(off)})` : '(ใช้เวลาจริง)'}</label>
-  <div class="row"><input class="f-in" style="max-width:260px" type="datetime-local" id="simTime"><button class="btn ghost small" data-act="simSet">ตั้งเวลา</button><button class="btn ghost small" data-act="simReset">ใช้เวลาจริง</button></div>
-  <div class="row" style="margin-top:14px"><button class="btn danger" data-act="resetDemo">รีเซ็ตเป็นข้อมูลตัวอย่าง</button></div>`;
+  return `<h3>บัญชีของฉัน</h3><p class="muted">เวลาเข้า-ออกงานบันทึกจากเซิร์ฟเวอร์ (ไม่ใช้เวลาจากเครื่องพนักงาน) ข้อมูลทั้งหมดอยู่ในฐานข้อมูลกลาง ใช้ได้ทุกเครื่อง</p>
+  <div class="row"><button class="btn" data-act="changePin">เปลี่ยน PIN ของฉัน</button><button class="btn ghost" data-act="reload">โหลดข้อมูลล่าสุด</button></div>
+  <h3 class="sec">ตั้งค่าระบบ</h3><label class="f">ถือว่า "ลืม Clock out" เมื่อพ้นเวลาเลิกกะไปกี่นาที</label>
+  <input class="f-in" style="max-width:200px" type="number" min="0" value="${cutoffMin()}" data-change="cutoffSet">`;
 }
 
 /* ---------- Modals & forms ---------- */
@@ -527,18 +436,18 @@ function empForm(id) {
   const e = id ? getEmp(id) : { role:'staff_sales', org_type:'internal', employee_status:'active', schedule_mode:'fixed', home_branch_id:'b_ctw', start_date:ymd(now()) };
   formModal(id ? 'แก้ไขพนักงาน' : 'เพิ่มพนักงาน', [
     { name:'full_name', label:'ชื่อ-นามสกุล', value:e.full_name, required:true }, { name:'nickname', label:'ชื่อเล่น', value:e.nickname },
-    { name:'phone', label:'เบอร์โทร', value:e.phone, type:'tel' },
+    { name:'phone', label:'เบอร์โทร (ใช้เป็นชื่อผู้ใช้เข้าสู่ระบบ)', value:e.phone, type:'tel', required:true },
     { name:'role', label:'Role', type:'select', value:e.role, options:ENUM.role.map(r => ({ v:r, l:ROLE_TH[r] })) },
     { name:'org_type', label:'สังกัด', type:'select', value:e.org_type, options:[{ v:'internal', l:'ภายใน' }, { v:'external', l:'ภายนอก (HR ที่จ้างดูแล)' }] },
     { name:'home_branch_id', label:'สาขาหลัก', type:'select', value:e.home_branch_id || '', options:brOpts(true) },
     { name:'start_date', label:'วันเริ่มงาน', type:'date', value:e.start_date },
     { name:'schedule_mode', label:'รูปแบบกะ (flexible = Later ยังไม่รองรับ)', type:'select', value:e.schedule_mode, options:ENUM.schedule_mode.map(x => ({ v:x, l:x })) },
     { name:'employee_status', label:'สถานะ', type:'select', value:e.employee_status, options:[{ v:'active', l:'ใช้งาน' }, { v:'inactive', l:'ปิดใช้งาน' }] },
-    { name:'pin', label: id ? 'PIN ใหม่ (เว้นว่าง = ไม่เปลี่ยน)' : 'PIN', type:'password', required:!id }
+    { name:'pin', label: id ? 'PIN ใหม่ 6–8 หลัก (เว้นว่าง = ไม่เปลี่ยน)' : 'PIN 6–8 หลัก', type:'password', required:!id }
   ], async v => {
     if (v.schedule_mode === 'flexible') throw new Error('schedule_mode = flexible ยังไม่รองรับ (Later)');
-    const o = { ...e, employee_id: id || uid('e_'), full_name:v.full_name.trim(), nickname:v.nickname.trim(), phone:v.phone.trim(), role:v.role, org_type:v.org_type, home_branch_id:v.home_branch_id || null, start_date:v.start_date, schedule_mode:v.schedule_mode, employee_status:v.employee_status };
-    if (v.pin) o.pin_hash = await hashPin(v.pin);
+    const o = { ...e, pin_hash:undefined, employee_id: id || uid('e_'), full_name:v.full_name.trim(), nickname:v.nickname.trim(), phone:v.phone.trim(), role:v.role, org_type:v.org_type, home_branch_id:v.home_branch_id || null, start_date:v.start_date, schedule_mode:v.schedule_mode, employee_status:v.employee_status };
+    if (v.pin) o.pin = v.pin;
     if (['branch_manager','staff_sales'].includes(o.role) && !o.home_branch_id) throw new Error('พนักงานขาย/ผู้จัดการต้องเลือกสาขาหลัก');
     await Data.save('employee', o);
   });
@@ -574,7 +483,6 @@ function openClock(kind) {
   }
   capture = { kind, d, blob:null, at:null };
   $('#modal').innerHTML = `<div class="overlay"><div class="sheet"><h3>${kind === 'in' ? 'Clock in' : 'Clock out'} · ถ่ายรูปสด</h3>
-    ${FAKECAM ? '<p class="dev">โหมดกล้องจำลอง (dev, localhost เท่านั้น)</p>' : ''}
     <div id="camErr" class="banner bad" style="display:none"></div>
     <div id="camBox"><video id="cam" playsinline muted autoplay></video></div>
     <div id="prevBox" style="display:none"><canvas id="prev" class="prev"></canvas></div>
@@ -584,7 +492,6 @@ function openClock(kind) {
 }
 async function startCamera() {
   stopStream(); const err = $('#camErr'), v = $('#cam'); if (!v) return;
-  if (FAKECAM) return;
   try {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('ไม่รองรับกล้องบนอุปกรณ์/ที่อยู่นี้ (ต้องเปิดผ่าน HTTPS หรือ localhost)');
     stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:facing }, audio:false });
@@ -598,8 +505,7 @@ function shoot() {
   const v = $('#cam'), c = $('#prev'), at = now(); capture.at = at;
   const vw = v.videoWidth || 640, vh = v.videoHeight || 480, w = Math.min(720, vw), h = Math.round(vh * w / vw);
   c.width = w; c.height = h; const g = c.getContext('2d');
-  if (FAKECAM) { const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#7D80E0'); gr.addColorStop(1, '#D1569A'); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.font = '28px sans-serif'; g.fillText('FAKE CAMERA (dev)', 20, 60); }
-  else { if (!stream) return; g.drawImage(v, 0, 0, w, h); }
+  if (!stream) return; g.drawImage(v, 0, 0, w, h);
   const u = ui.user, line1 = fmtDateTime(at), line2 = `${u.nickname || u.full_name} · ${capture.kind === 'in' ? 'เข้างาน' : 'ออกงาน'}`;
   g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, h - 56, w, 56); g.fillStyle = '#fff'; g.font = 'bold 18px sans-serif'; g.fillText(line1, 12, h - 32); g.font = '16px sans-serif'; g.fillText(line2, 12, h - 10);
   c.toBlob(b => { capture.blob = b; }, 'image/jpeg', 0.75);
@@ -609,21 +515,17 @@ function shoot() {
 }
 async function confirmClock() {
   if (!capture || !capture.blob) return toast('กำลังประมวลผลรูป ลองอีกครั้ง');
-  const u = ui.user, { kind, d, at, blob } = capture, photoId = uid('ph_');
-  await DB.put('photo', { photo_id:photoId, blob, created_at:at.toISOString() });
-  if (kind === 'in') {
-    const rec = { attendance_id:uid('att'), employee_id:u.employee_id, roster_id:d.ro.roster_id, work_date:d.date, clock_in_at:at.toISOString(), clock_in_photo_ref:photoId, clock_out_at:null, clock_out_photo_ref:null, attendance_status:'on_time', late_minutes:0, photo_deleted_at:null };
-    await Data.save('attendance_record', rec); await persistDerived(rec);
-    toast('Clock in เรียบร้อย ' + fmtTime(at));
-  } else {
-    const rec = openRecord(u.employee_id); rec.clock_out_at = at.toISOString(); rec.clock_out_photo_ref = photoId;
-    await persistDerived(rec); toast('Clock out เรียบร้อย ' + fmtTime(at));
-  }
-  capture = null; closeModal(); render();
+  const { kind, blob } = capture, btn = document.querySelector('[data-act="confirmClock"]'); if (btn) btn.disabled = true;
+  try {
+    const r = await api('POST', '/api/clock', { kind, photo: await blobToDataUrl(blob) });
+    syncClock(r.now); const i = S.attendance_record.findIndex(a => a.attendance_id === r.record.attendance_id);
+    if (i >= 0) S.attendance_record[i] = r.record; else S.attendance_record.push(r.record);
+    toast((kind === 'in' ? 'Clock in' : 'Clock out') + ' เรียบร้อย ' + fmtTime(new Date(r.now)));
+    capture = null; closeModal(); render();
+  } catch (e) { if (btn) btn.disabled = false; toast(e.message || String(e)); }
 }
 async function showPhoto(ref, aid, k) {
-  const row = await DB.get('photo', ref); if (!row) return toast('ไม่พบรูป (อาจหมดอายุ)');
-  const rec = S.attendance_record.find(a => a.attendance_id === aid), url = URL.createObjectURL(row.blob);
+  const blob = await api('GET', '/api/photo?id=' + encodeURIComponent(ref)), rec = S.attendance_record.find(a => a.attendance_id === aid), url = URL.createObjectURL(blob);
   $('#modal').innerHTML = `<div class="overlay"><div class="sheet"><h3>รูป ${k === 'in' ? 'Clock in' : 'Clock out'} · ${esc(empName(getEmp(rec.employee_id)))}</h3><img src="${url}" style="width:100%;border-radius:14px">
     <p class="muted">เวลาที่บันทึก: ${fmtDateTime(new Date(rec['clock_' + k + '_at']))}</p><div class="row end"><button class="btn" data-act="closeModal">ปิด</button></div></div></div>`;
 }
@@ -631,21 +533,6 @@ async function showPhoto(ref, aid, k) {
 /* ---------- Export / import (JSON, CSV) ---------- */
 function download(name, mime, content) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], { type:mime })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
 const blobToDataUrl = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
-async function exportJson(withPhotos) {
-  const out = { app:'hr-attendance', version:1, exported_at:new Date().toISOString(), data:{} };
-  STORES.filter(s => s !== 'photo').forEach(s => out.data[s] = S[s]);
-  if (withPhotos) { out.photos = []; for (const p of await DB.all('photo')) out.photos.push({ photo_id:p.photo_id, created_at:p.created_at, data_url:await blobToDataUrl(p.blob) }); }
-  download(`hr-attendance-${ymd(now())}.json`, 'application/json', JSON.stringify(out));
-}
-async function importJson(file) {
-  const j = JSON.parse(await file.text());
-  if (j.app !== 'hr-attendance' || !j.data) throw new Error('ไฟล์ไม่ใช่ข้อมูลของระบบนี้');
-  if (!confirm('นำเข้าจะแทนที่ข้อมูลทั้งหมดในเครื่องนี้ ต้องการดำเนินการต่อหรือไม่?')) return;
-  await Data.wipe();
-  for (const s of STORES.filter(x => x !== 'photo')) for (const o of (j.data[s] || [])) await Data.save(s, o);
-  for (const p of (j.photos || [])) await DB.put('photo', { photo_id:p.photo_id, created_at:p.created_at, blob: await (await fetch(p.data_url)).blob() });
-  clockOffset = Number(setting('clock_offset_ms', 0)); ui.user = null; sessionStorage.removeItem('hra_user'); toast('นำเข้าข้อมูลเรียบร้อย'); render();
-}
 function exportCsv() {
   const m = ui.summaryMonth, rows = monthSummary(m), q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const head = ['employee_id','full_name','branch','month','scheduled_days','worked_days','late_count','late_minutes','absent_days','leave_days','incomplete_count','penalty_total','penalty_note'];
@@ -656,7 +543,9 @@ function exportCsv() {
 /* ---------- Actions ---------- */
 const ACT = {
   tab: d => { ui.tab = d.tab; ui.summaryEmp = null; render(); },
-  logout: () => { ui.user = null; sessionStorage.removeItem('hra_user'); closeModal(); render(); },
+  logout: async () => { try { await api('POST', '/api/logout', {}); } catch (e) { /* ignore */ } ui.user = null; closeModal(); render(); },
+  reload: async () => { await Data.load(); render(); toast('โหลดข้อมูลล่าสุดแล้ว'); },
+  changePin: () => formModal('เปลี่ยน PIN', [{ name:'old_pin', label:'PIN เดิม', type:'password', required:true }, { name:'new_pin', label:'PIN ใหม่ (ตัวเลข 6–8 หลัก)', type:'password', required:true }], v => api('POST', '/api/change-pin', v).then(() => toast('เปลี่ยน PIN แล้ว'))),
   closeModal: () => { capture = null; closeModal(); },
   clock: d => openClock(d.kind),
   flipCam: () => { facing = facing === 'user' ? 'environment' : 'user'; startCamera(); },
@@ -691,11 +580,7 @@ const ACT = {
   unmarkLeave: async d => { const r = S.attendance_record.find(a => a.employee_id === d.emp && a.work_date === d.date && a.manual_leave); if (r) await Data.remove('attendance_record', r.attendance_id); render(); },
   setTab: d => { ui.settingsTab = d.t; render(); },
   editEmp: d => empForm(d.id), editBranch: d => branchForm(d.id), editShift: d => shiftForm(d.id), addRule: () => ruleForm(),
-  delRule: async d => { if (confirm('ลบกฎนี้?')) { await Data.remove('penalty_rule', d.id); render(); } },
-  exportJson: d => exportJson(d.photos === '1'),
-  simSet: async () => { const v = $('#simTime').value; if (!v) return toast('เลือกวัน-เวลาก่อน'); clockOffset = new Date(v).getTime() - Date.now(); await Data.save('settings', { key:'clock_offset_ms', value:clockOffset }); render(); },
-  simReset: async () => { clockOffset = 0; await Data.save('settings', { key:'clock_offset_ms', value:0 }); render(); },
-  resetDemo: async () => { if (!confirm('รีเซ็ตข้อมูลทั้งหมดเป็นข้อมูลตัวอย่าง? (ข้อมูลที่มีอยู่จะหาย)')) return; await DB.clear('photo'); await seedDemo(); ui.user = null; sessionStorage.removeItem('hra_user'); render(); toast('รีเซ็ตเรียบร้อย'); }
+  delRule: async d => { if (confirm('ลบกฎนี้?')) { await Data.remove('penalty_rule', d.id); render(); } }
 };
 const CHG = {
   rosterCell: async (d, el) => {
@@ -715,8 +600,7 @@ const CHG = {
   },
   summaryMonthSet: (d, el) => { if (el.value) { ui.summaryMonth = el.value; ui.summaryEmp = null; render(); } },
   statusDateSet: (d, el) => { if (el.value) { ui.statusDate = el.value; render(); } },
-  cutoffSet: async (d, el) => { await Data.save('settings', { key:'incomplete_cutoff_minutes', value:Math.max(0, Number(el.value) || 0) }); toast('บันทึกแล้ว'); },
-  importJson: async (d, el) => { if (el.files[0]) await importJson(el.files[0]); el.value = ''; }
+  cutoffSet: async (d, el) => { await Data.save('settings', { key:'incomplete_cutoff_minutes', value:Math.max(0, Number(el.value) || 0) }); toast('บันทึกแล้ว'); }
 };
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
@@ -729,22 +613,16 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('submit', async e => {
   if (e.target.id !== 'loginForm') return; e.preventDefault();
-  const f = e.target.elements, emp = getEmp(f.emp.value), h = await hashPin(f.pin.value);
-  if (!emp || emp.pin_hash !== h) return toast('PIN ไม่ถูกต้อง');
-  ui.user = emp; ui.tab = 'home'; sessionStorage.setItem('hra_user', emp.employee_id); render();
+  const f = e.target.elements;
+  try { await api('POST', '/api/login', { phone:f.phone.value, pin:f.pin.value }); await Data.load(); ui.tab = 'home'; render(); }
+  catch (err) { toast(err.message || String(err)); }
 });
 
 /* ---------- Boot ---------- */
 (async function boot() {
-  try {
-    await DB.open(); await Data.load();
-    if (!S.employee.length) await seedDemo();
-    clockOffset = Number(setting('clock_offset_ms', 0)) || 0;
-    await purgeOldPhotos();
-    const sid = sessionStorage.getItem('hra_user'); const e = sid && getEmp(sid); if (e && e.employee_status === 'active') ui.user = e;
-    render();
-    setInterval(() => { if (ui.user && ui.tab === 'home' && !$('#modal').innerHTML) render(); }, 30000);
-  } catch (err) { console.error(err); $('#app').innerHTML = `<main><div class="card"><h2>เริ่มระบบไม่สำเร็จ</h2><p>${esc(err.message || err)}</p></div></main>`; }
+  try { await Data.load(); } catch (err) { ui.user = null; if (!/เข้าสู่ระบบ/.test(err.message)) console.error(err); }
+  ui.booting = false; render();
+  setInterval(async () => { if (ui.user && !$('#modal').innerHTML && !document.hidden && ['home','status','team'].includes(ui.tab)) { try { await Data.load(); render(); } catch (e) { /* offline: keep showing last data */ } } }, 30000);
 })();
 </script>
 </body>
